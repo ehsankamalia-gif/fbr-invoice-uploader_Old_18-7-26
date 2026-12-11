@@ -126,10 +126,17 @@ class LoginDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Ehsan Trader FBR System - Login")
+        from app.qt_ui.brand_mark import application_icon
+        self.setWindowIcon(application_icon())
         self.setMinimumSize(720, 460)
         self.resize(760, 500)
         self.setWindowModality(Qt.WindowModality.ApplicationModal)
         self._init_ui()
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        from app.qt_ui.brand_mark import push_taskbar_icon
+        push_taskbar_icon(self)
 
     def _init_ui(self):
         layout = _mount_shell(

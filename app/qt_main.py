@@ -251,8 +251,14 @@ class _StartupDialog(QDialog):
         self.move(frame.topLeft())
 
 def main() -> None:
+    # Before any window exists, or Windows keeps the Python logo on the
+    # taskbar button for the whole session.
+    from app.qt_ui.brand_mark import claim_taskbar_icon
+    claim_taskbar_icon()
     # Show splash screen as early as possible
     app = QApplication(sys.argv)
+    from app.qt_ui.brand_mark import application_icon
+    app.setWindowIcon(application_icon())
     # One shared look (design tokens + application stylesheet + font icons);
     # must run before any widget is created. Set APP_DISABLE_THEME=1 to skip.
     from app.qt_ui.theme import apply_theme
@@ -365,6 +371,11 @@ def main() -> None:
     if login.exec() != QDialog.DialogCode.Accepted or not auth_session.is_logged_in():
         sys.exit(0)
 
+    from app.qt_ui.sign_in_splash import SignInSplash
+    splash = SignInSplash(_signed_in_company_name())
+    splash.show()
+    app.processEvents()
+
     # Only start the reporting portal (a local web server, browser-reachable
     # at 127.0.0.1:9000) once someone has actually authenticated - starting
     # it earlier (e.g. at splash-screen time) would make report data
@@ -376,9 +387,25 @@ def main() -> None:
         name="ReportingServerStartup"
     ).start()
 
+    splash.set_status("Opening the desk")
     window = MainWindow(db_status=db_status)
     window.show()
+    splash.close()
+    window.raise_()
+    window.activateWindow()
     sys.exit(app.exec())
+
+
+def _signed_in_company_name() -> str:
+    try:
+        from app.services.settings_service import settings_service
+        company = settings_service.get_company() or {}
+        name = str(company.get("name") or "").strip()
+        if name:
+            return name
+    except Exception:
+        pass
+    return "Ehsan Trader"
 
 
 if __name__ == "__main__":

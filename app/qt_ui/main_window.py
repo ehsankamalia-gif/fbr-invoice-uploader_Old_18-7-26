@@ -955,6 +955,8 @@ class MainWindow(QMainWindow):
     def __init__(self, parent: QWidget | None = None, db_status: str = "") -> None:
         super().__init__(parent)
         self.setWindowTitle("Ehsan Trader FBR System")
+        from app.qt_ui.brand_mark import application_icon
+        self.setWindowIcon(application_icon())
         # A fixed 1100x700 open size doesn't fit every screen - on a
         # display whose usable height (after the taskbar) is shorter than
         # that, the window opens anchored at the top with its bottom edge
@@ -1507,6 +1509,13 @@ class MainWindow(QMainWindow):
         self.sidebar_toggle_btn.clicked.connect(self._toggle_sidebar)
         self.nav_header_layout.addWidget(self.sidebar_toggle_btn)
 
+        from app.qt_ui.brand_mark import mark_pixmap
+        self.sidebar_brand_mark = QLabel()
+        self.sidebar_brand_mark.setPixmap(mark_pixmap(26))
+        self.sidebar_brand_mark.setFixedSize(26, 26)
+        self.sidebar_brand_mark.setStyleSheet("background: transparent; border: none;")
+        self.nav_header_layout.addWidget(self.sidebar_brand_mark)
+
         self.nav_header_label = QLabel("EHSAN TRADER")
         self.nav_header_label.setStyleSheet(
             f"color: {_SB_TEXT_BRIGHT}; font-weight: 700; letter-spacing: 0.5px; border: none;"
@@ -1799,6 +1808,14 @@ class MainWindow(QMainWindow):
         top_layout.setContentsMargins(10, 2, 12, 2)
         top_layout.setSpacing(10)
 
+        from app.qt_ui.brand_mark import mark_pixmap
+        self.ribbon_brand_mark = QLabel(top_strip)
+        self.ribbon_brand_mark.setPixmap(mark_pixmap(28))
+        self.ribbon_brand_mark.setFixedSize(28, 28)
+        self.ribbon_brand_mark.setToolTip("Ehsan Trader")
+        self.ribbon_brand_mark.setStyleSheet("background: transparent; border: none;")
+        top_layout.addWidget(self.ribbon_brand_mark, 0, Qt.AlignmentFlag.AlignVCenter)
+
         # --- Menu bar (left side): a native QMenuBar, one QMenu per
         # sidebar group. A previous hand-rolled version (separate
         # QPushButtons + manual Enter/Leave event filtering + a QTimer)
@@ -2087,6 +2104,8 @@ class MainWindow(QMainWindow):
         
         # Update Nav Header Label visibility
         self.nav_header_label.setVisible(not self._is_sidebar_collapsed)
+        if hasattr(self, "sidebar_brand_mark"):
+            self.sidebar_brand_mark.setVisible(not self._is_sidebar_collapsed)
         
         # Adjust Header Margins for Centering
         if self._is_sidebar_collapsed:
@@ -5694,6 +5713,7 @@ class MainWindow(QMainWindow):
         import sys
         from PyQt6.QtCore import QProcess
         QProcess.startDetached(sys.executable, sys.argv)
+        self._exit_confirmed = True
         QApplication.instance().quit()
 
     def _get_active_branding_name(self) -> str:
@@ -5715,6 +5735,10 @@ class MainWindow(QMainWindow):
         """Dynamically update window title, sidebar, and dashboard welcome
         banner branding."""
         self.setWindowTitle(f"{business_name} FBR System")
+        if hasattr(self, "ribbon_brand_mark"):
+            self.ribbon_brand_mark.setToolTip(business_name)
+        if hasattr(self, "sidebar_brand_mark"):
+            self.sidebar_brand_mark.setToolTip(business_name)
         if hasattr(self, "nav_header_label"):
             self.nav_header_label.setText(business_name.upper())
         if hasattr(self, "welcome_title_label"):
@@ -15460,8 +15484,25 @@ class MainWindow(QMainWindow):
 
         dialog.exec()
 
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        from app.qt_ui.brand_mark import push_taskbar_icon
+        push_taskbar_icon(self)
+
     def closeEvent(self, event) -> None:
-        """Ensure background services are stopped when the application closes."""
+        """Confirm, then stop background services."""
+        if not getattr(self, "_exit_confirmed", False):
+            answer = QMessageBox.question(
+                self,
+                "Exit",
+                "Are you sure you want to exit?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                event.ignore()
+                return
+            self._exit_confirmed = True
         try:
             logger.info("Application shutting down. Stopping background services...")
             try:
