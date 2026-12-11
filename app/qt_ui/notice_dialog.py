@@ -268,7 +268,7 @@ def show_notice(parent, kind: str, title: str, message: str = "", **kw) -> None:
 
 
 def show_invoice_result(parent, invoice_number: str, fbr_invoice_number: Optional[str],
-                        fbr_message: Optional[str]) -> None:
+                        fbr_message: Optional[str], stock_note: Optional[str] = None) -> None:
     """The dialog shown right after an invoice is submitted.
 
     * FBR accepted it  -> green "Uploaded to FBR" with the invoice / FBR numbers.
@@ -292,6 +292,6 @@ def show_invoice_result(parent, invoice_number: str, fbr_invoice_number: Optiona
         tagline="Saved · not yet uploaded",
         details=[("Invoice No.", invoice_number), ("FBR Status", "Not uploaded")],
         callout=("Reason from FBR", reason),
-        hint="You can retry the upload later from the Reports section.",
+        hint=stock_note or "You can retry the upload later from the pending list.",
         copy_button=("Copy reason", reason),
     ).exec()

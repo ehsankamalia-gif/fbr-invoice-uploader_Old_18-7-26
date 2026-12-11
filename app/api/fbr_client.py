@@ -3,23 +3,35 @@ import json
 import urllib3
 import hmac
 import hashlib
-from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type
 from app.core.logger import logger
 from app.api.schemas import InvoiceCreate
 from app.services.settings_service import settings_service
+from app.services.money import money, money_float
 
 # Suppress only the single InsecureRequestWarning from urllib3 needed for FBR Sandbox
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+# HTTP statuses that do not prove FBR refused the invoice. A gateway timeout
+# or a 500 can happen after FBR has already stored the sale.
+_UNKNOWN_HTTP_STATUSES = {408, 500, 502, 503, 504}
+
+
+class FBRTransportError(Exception):
+    """The invoice was submitted, or may have been submitted, and FBR's decision is not known.
+
+    There is no status-lookup call in this client. The caller must not post the
+    invoice again until someone reconciles it against the FBR portal.
+    """
+
+
+class FBRRejectedError(Exception):
+    """FBR answered and refused the invoice. The sale was not accepted."""
+
 
 class FBRClient:
     def __init__(self):
         pass
 
-    @retry(
-        stop=stop_after_attempt(3),
-        wait=wait_exponential(multiplier=1, min=2, max=10),
-        retry=retry_if_exception_type(requests.RequestException)
-    )
     def post_invoice(self, invoice_data: dict):
         """Sends invoice data to FBR, using the configured FBR credentials."""
         settings = settings_service.get_active_settings()
@@ -97,24 +109,59 @@ class FBRClient:
             # Determine if SSL verification should be enabled (Enabled for Production, Disabled for Sandbox)
             is_production = settings.get("env", "SANDBOX").upper() == "PRODUCTION"
             
-            response = requests.post(
-                url, 
-                json=payload, 
-                headers=headers, 
-                timeout=(10, 60),
-                verify=is_production # FBR uses self-signed certs in SANDBOX but valid certs in PRODUCTION
-            )
-            
-            response.raise_for_status()
-            return response.json()
+            # A lost response must not be posted again automatically. Only a
+            # connect timeout means the request never left this machine, so
+            # only that case is tried again.
+            connect_attempts = 0
+            while True:
+                try:
+                    response = requests.post(
+                        url,
+                        json=payload,
+                        headers=headers,
+                        timeout=(10, 60),
+                        verify=is_production # FBR uses self-signed certs in SANDBOX but valid certs in PRODUCTION
+                    )
+                    break
+                except requests.ConnectTimeout:
+                    connect_attempts += 1
+                    if connect_attempts >= 3:
+                        raise FBRTransportError(
+                            "FBR could not be connected. The invoice was not confirmed."
+                        )
+                except requests.RequestException as e:
+                    raise self._classify_transport_error(e) from e
+
+            try:
+                response.raise_for_status()
+            except requests.HTTPError as e:
+                raise self._classify_transport_error(e) from e
+            try:
+                return response.json()
+            except ValueError as e:
+                raise FBRTransportError(
+                    "FBR answered, but the response could not be read. "
+                    "The invoice may already have been accepted."
+                ) from e
             
         except requests.RequestException as e:
             logger.error(f"FBR API connection failed: {str(e)}")
-            if hasattr(e, 'response') and e.response is not None:
-                 logger.error(f"FBR Error Response: {e.response.text}")
-                 # Raise a custom error with the response text so UI can show it
-                 raise Exception(f"FBR Error: {e.response.status_code} - {e.response.text}")
-            raise e
+            raise self._classify_transport_error(e) from e
+
+    def _classify_transport_error(self, exc: requests.RequestException) -> Exception:
+        """Split a definite FBR refusal from an outcome that is still unknown."""
+        response = getattr(exc, "response", None)
+        if response is None:
+            logger.error(f"FBR API connection failed: {exc}")
+            return FBRTransportError(f"FBR did not confirm the invoice: {exc}")
+        status = response.status_code
+        body = response.text or ""
+        logger.error(f"FBR Error Response ({status}): {body}")
+        if status in _UNKNOWN_HTTP_STATUSES:
+            return FBRTransportError(
+                f"FBR did not confirm the invoice (HTTP {status}). It may already have been accepted."
+            )
+        return FBRRejectedError(f"FBR rejected the invoice ({status}): {body}")
 
     def _generate_signature(self, payload: dict, secret_key: str) -> str:
         """
@@ -185,25 +232,48 @@ class FBRClient:
 
     def _validate_pct_code(self, pct_code: str) -> str:
         """
-        Validates and formats PCT Code.
-        FBR requires strictly 8 digits without dashes.
+        Validates and formats a PCT / HS code.
+        FBR requires exactly 8 digits. Dots, dashes, and spaces are separators
+        only (8711.2010 -> 87112010). A missing or malformed code is rejected
+        so a sale is never fiscalized under a substituted general-goods code.
         """
-        if not pct_code:
-            return "11001010" # Default General Goods
+        if pct_code is None or not str(pct_code).strip():
+            raise ValueError("PCT code is required and must be exactly 8 digits.")
 
-        # Remove dashes, spaces, and dots (e.g., 8711.2010 -> 87112010)
         clean_code = str(pct_code).replace("-", "").replace(" ", "").replace(".", "").strip()
-
-        # Check if it's numeric and 8 digits
-        if not clean_code.isdigit():
-             logger.warning(f"Invalid PCT Code format (non-numeric): {pct_code}. Using default.")
-             return "11001010"
-        
-        if len(clean_code) != 8:
-             logger.warning(f"Invalid PCT Code length: {pct_code} ({len(clean_code)} digits). Expected 8. Using default.")
-             return "11001010"
-
+        if not clean_code.isdigit() or len(clean_code) != 8:
+            raise ValueError(
+                f"Invalid PCT code '{pct_code}'. FBR requires exactly 8 digits "
+                "(for example 8711.2010)."
+            )
         return clean_code
+
+    def _digits_only(self, value: str) -> str:
+        return "".join(ch for ch in str(value) if ch.isdigit())
+
+    def _normalize_buyer_cnic(self, raw) -> str | None:
+        if raw is None or not str(raw).strip():
+            return None
+        digits = self._digits_only(raw)
+        if len(digits) != 13:
+            raise ValueError(
+                f"Buyer CNIC must be exactly 13 digits (got {len(digits)}). "
+                "Dashes are allowed, but the number cannot be shortened or padded."
+            )
+        return digits
+
+    def _normalize_buyer_ntn(self, raw) -> str | None:
+        if raw is None or not str(raw).strip() or set(str(raw).strip()) <= {"-"}:
+            return None
+        digits = self._digits_only(raw)
+        if len(digits) == 7:
+            return digits
+        if len(digits) == 8:
+            return f"{digits[:7]}-{digits[7]}"
+        raise ValueError(
+            f"Buyer NTN must be 7 digits, or 8 digits with the check digit "
+            f"(for example 1234567-8). Got '{raw}'."
+        )
 
     def _transform_to_fbr_format(self, data: dict, settings: dict) -> dict:
         """
@@ -238,16 +308,28 @@ class FBRClient:
                 
             pct_code = self._validate_pct_code(raw_pct)
             
-            discount = float(item.get("discount", settings.get("discount", 0.0)))
-            total_header_discount += discount
+            discount = money_float(item.get("discount") or 0.0)
+            total_header_discount = money_float(money(total_header_discount) + money(discount))
 
             item_invoice_type_str = item.get("invoice_type") or setting_invoice_type
             item_invoice_type_int = invoice_type_map.get(item_invoice_type_str, default_invoice_type_int)
 
             item_ref_usin = item.get("ref_usin") or None
 
-            ft = round(float(item.get("further_tax", 0.0)), 2)
-            total_further += ft
+            sale_value = money_float(item.get("sale_value", 0.0))
+            tax_charged = money_float(item.get("tax_charged", 0.0))
+            # Further tax stays on the local invoice. It is not part of the FBR line.
+            ft = money_float(item.get("further_tax", 0.0))
+            total_further = money_float(money(total_further) + money(ft))
+            fbr_line = money_float(money(sale_value) + money(tax_charged) - money(discount))
+            local_line = money_float(money(fbr_line) + money(ft))
+            line_stored = money_float(item.get("total_amount", 0.0))
+            if abs(local_line - line_stored) > 0.01:
+                raise ValueError(
+                    f"Item '{item.get('item_name') or item.get('item_code')}' total {line_stored:.2f} "
+                    f"does not equal sale {sale_value:.2f} + tax {tax_charged:.2f} + further tax {ft:.2f} "
+                    f"- discount {discount:.2f} ({local_line:.2f})."
+                )
 
             items.append({
                 "ItemCode": str(item.get("item_code")),
@@ -255,18 +337,10 @@ class FBRClient:
                 "Quantity": round(float(item.get("quantity", 0.0)), 2),
                 "PCTCode": pct_code,
                 "TaxRate": round(float(item.get("tax_rate", 0.0)), 2),
-                "SaleValue": round(float(item.get("sale_value", 0.0)), 2),
-                "TotalAmount": round(float(item.get("total_amount", 0.0)), 2),
-                "TaxCharged": round(float(item.get("tax_charged", 0.0)), 2),
-                "Discount": round(discount, 2),
-                # Per FBR's official Technical Specification for Data Sharing
-                # through Software Fiscal Component (Tier 1 Retailer), the item
-                # model has exactly one further-tax field named "FurtherTax" -
-                # "FurtherTaxCharged"/"FurtherTaxAmount"/"AdditionalTax"/
-                # "AdditionalTaxCharged"/"OtherTax" do not exist in FBR's schema
-                # at all and have been removed. Kept at 0 per standing request
-                # to not report a further/additional tax amount.
-                "FurtherTax": 0.0,
+                "SaleValue": sale_value,
+                "TotalAmount": fbr_line,
+                "TaxCharged": tax_charged,
+                "Discount": discount,
                 "InvoiceType": item_invoice_type_int,
                 "RefUSIN": item_ref_usin,
             })
@@ -330,49 +404,46 @@ class FBRClient:
         # Fall back to settings prefix only if invoice_number is missing.
         usin_value = data.get("invoice_number") or settings.get("usin", "") or ""
 
-        # Format CNIC (Strip dashes for FBR compliance, max 13 digits)
-        buyer_cnic = data.get("buyer_cnic")
-        if buyer_cnic:
-            buyer_cnic = str(buyer_cnic).replace("-", "").strip()
-            if len(buyer_cnic) > 13:
-                buyer_cnic = buyer_cnic[:13]
-        else:
-            buyer_cnic = None # FBR allows null for CNIC if NTN is provided
-
-        buyer_ntn = data.get("buyer_ntn")
-        if buyer_ntn:
-            buyer_ntn = str(buyer_ntn).strip()
-            # Keep hyphen for NTN (e.g. 1234567-8 is 9 chars with hyphen)
-            if len(buyer_ntn) > 9:
-                buyer_ntn = buyer_ntn[:9]
-        else:
-            buyer_ntn = None # FBR allows null for NTN if CNIC is provided
-
-        # FBR Requirement: At least one of BuyerCNIC or BuyerNTN must be provided.
-        # If both are missing, use a generic fallback or log warning.
+        buyer_cnic = self._normalize_buyer_cnic(data.get("buyer_cnic"))
+        buyer_ntn = self._normalize_buyer_ntn(data.get("buyer_ntn"))
         if not buyer_cnic and not buyer_ntn:
-             logger.warning(f"Both BuyerCNIC and BuyerNTN are missing for invoice {data.get('invoice_number')}")
+            raise ValueError(
+                f"Invoice {data.get('invoice_number') or ''} needs a buyer CNIC or NTN before it can be sent to FBR."
+            )
 
         # Optional Header-level RefUSIN (for Debit/Credit Note referencing original invoice USIN)
         ref_usin_header = data.get("ref_usin") or None
 
-        # Real further-tax amount - kept only for TotalBillAmount below so the
-        # reported invoice total doesn't change. The header-level FurtherTax
-        # field itself is kept at 0 per standing request to not report a
-        # further/additional tax amount.
-        actual_further_tax = round(float(data.get("total_further_tax", 0.0)), 2)
-        total_further_rounded = 0.0
+        # Header discount applies only when the lines themselves carry none,
+        # so a single invoice-level discount is not added on top of line discounts.
+        header_discount = money_float(data.get("discount") or 0.0)
+        if total_header_discount <= 0 and header_discount > 0:
+            total_header_discount = header_discount
 
-        # TotalBillAmount: SaleValue + TaxCharged + FurtherTax - Discount
-        total_sale = round(float(data.get("total_sale_value", 0.0)), 2)
-        total_tax = round(float(data.get("total_tax_charged", 0.0)), 2)
-        total_discount = round(float(total_header_discount), 2)
-        computed_total = round(total_sale + total_tax + actual_further_tax - total_discount, 2)
-        stored_total = round(float(data.get("total_amount", 0.0)), 2)
-        if stored_total > 0 and abs(computed_total - stored_total) > 0.01:
-            final_total = stored_total
-        else:
-            final_total = computed_total
+        reported_further_tax = money_float(total_further)
+        header_further = money_float(data.get("total_further_tax") or 0.0)
+        if abs(header_further - reported_further_tax) > 0.01:
+            raise ValueError(
+                f"Invoice further tax {header_further:.2f} does not match the sum of "
+                f"item further tax {reported_further_tax:.2f}."
+            )
+
+        # FBR's bill is sale + sales tax - discount. Further tax is not sent,
+        # so it is not added to TotalBillAmount. The stored invoice total may
+        # still include it; that local total has to match before we drop it.
+        total_sale = money_float(data.get("total_sale_value", 0.0))
+        total_tax = money_float(data.get("total_tax_charged", 0.0))
+        total_discount = money_float(total_header_discount)
+        fbr_total = money_float(money(total_sale) + money(total_tax) - money(total_discount))
+        local_total = money_float(money(fbr_total) + money(reported_further_tax))
+        stored_total = money_float(data.get("total_amount", 0.0))
+        if stored_total > 0 and abs(local_total - stored_total) > 0.01:
+            raise ValueError(
+                f"Invoice total {stored_total:.2f} does not equal sale {total_sale:.2f} + "
+                f"tax {total_tax:.2f} + further tax {reported_further_tax:.2f} - "
+                f"discount {total_discount:.2f} ({local_total:.2f})."
+            )
+        final_total = fbr_total
 
         # Header InvoiceType must agree with the item(s)' own InvoiceType -
         # mirror the first item's already-resolved value (user's per-invoice
@@ -405,11 +476,6 @@ class FBRClient:
             "TotalTaxCharged": total_tax,
             "TotalQuantity": round(float(data.get("total_quantity", 0.0)), 2),
             "Discount": total_discount,
-            # The only further-tax field in FBR's documented schema is this
-            # single "FurtherTax" - the various Total*/Charged/Amount/
-            # AdditionalTax/OtherTax variants previously sent here do not exist
-            # in FBR's schema at all and have been removed.
-            "FurtherTax": total_further_rounded,
             "TotalBillAmount": final_total,
             "PaymentMode": mode_int,
             "InvoiceType": header_invoice_type_int,

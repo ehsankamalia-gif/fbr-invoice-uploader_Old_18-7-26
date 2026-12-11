@@ -185,7 +185,8 @@ def init_db(strict: bool = False):
             engine = create_engine(
                 new_db_url, 
                 connect_args=new_connect_args,
-                pool_recycle=3600
+                pool_recycle=3600,
+                pool_pre_ping=True,
             )
             # Use configure() to update existing sessionmaker reference globally
             SessionLocal.configure(bind=engine)
@@ -398,6 +399,7 @@ def run_migrations():
                 # for their code to do, so the functions themselves were deleted.
                 (24, "Revert multi-company support entirely: drop company_id and restore original single-column unique constraints", _migration_v24_single_company_revert),
                 (25, "Dealer/customer conversion: invoice_party_type snapshot, converted_to_customer_at, party_type_history", _migration_v25_party_conversion),
+                (26, "Reserve a motorcycle frame to one invoice and record each FBR submission attempt", _migration_v26_frame_reservation),
             ]
 
             for version, description, func in migrations:
@@ -811,6 +813,57 @@ def _migration_v16_add_sequential_upload_fields(conn) -> bool:
         logger.error(f"Migration v16 failed: {e}", exc_info=True)
         return False
 
+def _migration_v26_frame_reservation(conn) -> bool:
+    """One invoice line per motorcycle, plus a submission history column.
+
+    The unique index is skipped, and the migration still succeeds, when the
+    table already contains two lines for the same motorcycle. Those rows have
+    to be reconciled by hand; the application check still refuses a new sale.
+    """
+    try:
+        try:
+            conn.execute(text("SELECT submission_log FROM invoices LIMIT 1"))
+        except Exception:
+            logger.info("Adding invoices.submission_log...")
+            conn.execute(text("ALTER TABLE invoices ADD COLUMN submission_log JSON"))
+            try:
+                conn.commit()
+            except Exception:
+                pass
+
+        duplicates = conn.execute(text(
+            "SELECT motorcycle_id FROM invoice_items "
+            "WHERE motorcycle_id IS NOT NULL "
+            "GROUP BY motorcycle_id HAVING COUNT(*) > 1"
+        )).fetchall()
+        if duplicates:
+            logger.error(
+                "v26: not adding uq_invoice_item_motorcycle because %s motorcycle(s) "
+                "are already on more than one invoice. Reconcile those rows.",
+                len(duplicates),
+            )
+            return True
+
+        try:
+            conn.execute(text(
+                "CREATE UNIQUE INDEX uq_invoice_item_motorcycle ON invoice_items (motorcycle_id)"
+            ))
+        except Exception as index_error:
+            message = str(index_error).lower()
+            if "duplicate" in message or "already exists" in message:
+                logger.info("v26: uq_invoice_item_motorcycle already exists.")
+            else:
+                raise
+        try:
+            conn.commit()
+        except Exception:
+            pass
+        return True
+    except Exception as e:
+        logger.error(f"Migration v26 failed: {e}", exc_info=True)
+        return False
+
+
 def _migration_v25_party_conversion(conn) -> bool:
     """Adds the columns/table behind Dealer -> Customer conversion and freezes
     the classification of every existing invoice.
@@ -890,17 +943,14 @@ def _migration_v17_make_cnic_non_nullable(conn) -> bool:
         ).fetchall()
 
         if null_rows:
-            logger.warning(f"Found {len(null_rows)} customer(s) with NULL/empty CNIC. Assigning temporary CNICs...")
-            for row in null_rows:
-                # Generate a temporary unique CNIC based on customer ID
-                # Format: XXXXX-XXXXXXX-X where the last 7 digits are the customer ID
-                temp_cnic = f"00000-{row.id:07d}-0"
-                conn.execute(
-                    text("UPDATE customers SET cnic = :cnic WHERE id = :id"),
-                    {"cnic": temp_cnic, "id": row.id}
-                )
-                logger.info(f"Assigned temporary CNIC '{temp_cnic}' to customer '{row.name}' (ID: {row.id})")
-            conn.commit()
+            # Do not invent CNICs. A synthetic number can later be submitted to FBR
+            # as if it were a real buyer identity. Stop and leave the rows for a person to fix.
+            logger.error(
+                "Migration v17 refused to continue: %s customer(s) have an empty CNIC. "
+                "Fill in real CNICs before this column can be made required. No temporary CNICs were written.",
+                len(null_rows),
+            )
+            return False
 
         # Step 2: Alter the column to NOT NULL
         logger.info("Altering cnic column in customers table to NOT NULL...")

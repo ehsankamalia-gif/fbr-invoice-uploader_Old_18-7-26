@@ -137,7 +137,7 @@ def test_failed_upload_shows_the_amber_saved_locally_dialog_with_fbrs_reason(qap
     assert "RE-0051" in d.message_label.text() and "saved on this computer" in d.message_label.text()
     assert d.detail_values["FBR Status"].text() == "Not uploaded"
     assert d.callout_text.text() == "Invalid data received.Invalid Invoice Type"      # FBR's reason, verbatim
-    assert "Reports section" in d.hint_label.text()                                     # same retry advice as before
+    assert "pending list" in d.hint_label.text()
     assert d.copy_button.text() == "Copy reason"
 
 

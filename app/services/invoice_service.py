@@ -1,13 +1,39 @@
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 import requests
 from tenacity import RetryError
 from app.db.models import Invoice, InvoiceItem, Motorcycle, Customer, CustomerType, ProductModel
 from app.api.schemas import InvoiceCreate
-from app.api.fbr_client import fbr_client
+from app.api.fbr_client import FBRRejectedError, FBRTransportError, fbr_client
+from app.services.money import money, money_float
 from app.core.logger import logger
 from datetime import datetime
 from typing import Optional
 import json
+
+
+def _format_cnic(raw: str) -> str:
+    digits = "".join(ch for ch in str(raw or "") if ch.isdigit())
+    if len(digits) == 13:
+        return f"{digits[:5]}-{digits[5:12]}-{digits[12]}"
+    return str(raw or "").strip()
+
+
+def _stored_invoice_type(label: str) -> str:
+    text = (label or "").strip()
+    if " - " in text:
+        text = text.split(" - ", 1)[1].strip()
+    if "3rd Schedule Credit" in text:
+        return "3rd Schedule Credit"
+    if "3rd Schedule" in text:
+        return "3rd Schedule New"
+    if "Debit" in text:
+        return "Debit Note"
+    if "Credit" in text:
+        return "Credit Note"
+    if "New" in text or text == "Standard":
+        return "Standard"
+    return text or "3rd Schedule New"
 
 
 def _safe_message(text, max_len: int = 255) -> str:
@@ -63,29 +89,70 @@ class InvoiceService:
         
         return exists is not None
 
+    def blocking_invoice_for_chassis(self, db: Session, chassis_number: str) -> Optional[Invoice]:
+        """The invoice that currently holds this frame, if any.
+
+        A frame stays on its invoice until that invoice is deleted after a
+        confirmed FBR rejection, or until it was never sent. A second sale is
+        refused in every other state, including PENDING, PROCESSING, UNKNOWN,
+        FAILED, and SYNCED.
+        """
+        chassis_number = (chassis_number or "").strip().upper()
+        if not chassis_number:
+            return None
+        return (
+            db.query(Invoice)
+            .join(InvoiceItem)
+            .join(Motorcycle)
+            .filter(Motorcycle.chassis_number == chassis_number)
+            .order_by(Invoice.id.desc())
+            .first()
+        )
+
+    def _lock_motorcycle(self, db: Session, chassis_number: str) -> Optional[Motorcycle]:
+        """Lock the inventory row on MySQL so two sales cannot claim one frame."""
+        query = db.query(Motorcycle).filter(Motorcycle.chassis_number == chassis_number)
+        bind = db.get_bind()
+        if bind is not None and bind.dialect.name == "mysql":
+            query = query.with_for_update()
+        return query.first()
+
     def create_invoice(self, db: Session, invoice_in: InvoiceCreate):
         # 1. Calculate totals
-        total_sale_value = 0.0
-        total_tax_charged = 0.0
-        total_further_tax = 0.0
+        total_sale_value = money(0)
+        total_tax_charged = money(0)
+        total_further_tax = money(0)
         total_quantity = 0.0
-        total_amount = 0.0
+        total_amount = money(0)
+        total_item_discount = money(0)
 
         db_items = []
         for item in invoice_in.items:
-            # 1. Mandatory Duplicate Upload Prevention
+            # 1. A frame already on any invoice cannot start a second one.
             if item.chassis_number:
-                if self.is_chassis_uploaded_to_fbr(db, item.chassis_number):
-                    logger.error(f"AUDIT FAILURE: Attempted to re-upload chassis {item.chassis_number} which is already fiscalized.")
-                    raise ValueError(f"This Chassis number {item.chassis_number} is already uploaded to FBR.")
+                held = self.blocking_invoice_for_chassis(db, item.chassis_number)
+                if held is not None:
+                    logger.error(
+                        "AUDIT FAILURE: Chassis %s is already on invoice %s (%s).",
+                        item.chassis_number, held.invoice_number, held.sync_status,
+                    )
+                    raise ValueError(
+                        f"Chassis {item.chassis_number} is already on invoice {held.invoice_number} "
+                        f"({held.sync_status}). Retry that invoice. Do not create another one."
+                    )
 
-            # Trust input values from price table as per user request
-            sale_value = item.sale_value
-            tax_charged = item.tax_charged
-            further_tax = item.further_tax if hasattr(item, 'further_tax') else 0.0
-            
-            # Calculate line total
-            line_total = sale_value + tax_charged + further_tax
+            sale_value = money(item.sale_value)
+            tax_charged = money(item.tax_charged)
+            further_tax = money(getattr(item, "further_tax", 0) or 0)
+            line_discount = money(item.discount or 0)
+            if min(sale_value, tax_charged, further_tax, line_discount) < 0:
+                raise ValueError("Prices, taxes, and discounts cannot be negative.")
+            if money(item.quantity) <= 0:
+                raise ValueError("Quantity must be greater than zero.")
+            gross = sale_value + tax_charged + further_tax
+            if line_discount > gross:
+                raise ValueError("Discount cannot be greater than the sale, tax, and further tax.")
+            line_total = money(gross - line_discount)
 
             # Enforce quantity 1 as per user request
             item.quantity = 1
@@ -93,15 +160,26 @@ class InvoiceService:
             total_sale_value += sale_value
             total_tax_charged += tax_charged
             total_further_tax += further_tax
+            total_item_discount += line_discount
             total_quantity += item.quantity
             total_amount += line_total
+            sale_value = money_float(sale_value)
+            tax_charged = money_float(tax_charged)
+            further_tax = money_float(further_tax)
+            line_total = money_float(line_total)
 
             # Inventory Logic: Check and Update Status
             motorcycle_id = None
             if item.chassis_number:
                 # Find bike by chassis
                 lookup_chassis = item.chassis_number.upper()
-                bike = db.query(Motorcycle).filter(Motorcycle.chassis_number == lookup_chassis).first()
+                bike = self._lock_motorcycle(db, lookup_chassis)
+                held_after_lock = self.blocking_invoice_for_chassis(db, lookup_chassis)
+                if held_after_lock is not None:
+                    raise ValueError(
+                        f"Chassis {lookup_chassis} is already on invoice {held_after_lock.invoice_number} "
+                        f"({held_after_lock.sync_status}). Retry that invoice. Do not create another one."
+                    )
                 if bike:
                     if bike.status != "IN_STOCK":
                         # Check if it was sold in a fiscalized invoice?
@@ -155,7 +233,7 @@ class InvoiceService:
                 further_tax=further_tax,
                 tax_charged=tax_charged,
                 total_amount=line_total,
-                discount=item.discount,
+                discount=money_float(line_discount),
                 motorcycle_id=motorcycle_id,
                 invoice_type=item.invoice_type,
                 # Removed chassis_number, engine_number from InvoiceItem
@@ -208,6 +286,21 @@ class InvoiceService:
         
         db.flush() # Get customer.id
 
+        header_discount = money(invoice_in.discount or 0)
+        if header_discount < 0:
+            raise ValueError("Prices, taxes, and discounts cannot be negative.")
+        # A header discount is the invoice discount when lines do not each
+        # carry their own. Applying both would subtract the same money twice.
+        if total_item_discount <= 0 and header_discount > 0:
+            if header_discount > total_amount:
+                raise ValueError("Discount cannot be greater than the invoice total.")
+            total_amount = money(total_amount - header_discount)
+        total_sale_value = money_float(total_sale_value)
+        total_tax_charged = money_float(total_tax_charged)
+        total_further_tax = money_float(total_further_tax)
+        total_amount = money_float(total_amount)
+        header_discount = money_float(header_discount)
+
         # 2. Create Invoice Record Initial State (PENDING)
         # We save it first so we have a record even if FBR fails (Offline Support)
         
@@ -228,7 +321,7 @@ class InvoiceService:
             total_further_tax=total_further_tax,
             total_quantity=total_quantity,
             total_amount=total_amount,
-            discount=invoice_in.discount,
+            discount=header_discount,
             payment_mode=invoice_in.payment_mode,
             # Snapshot of the buyer's type right now. Frozen for the life of the
             # invoice - a later dealer->customer conversion must not change it.
@@ -253,6 +346,11 @@ class InvoiceService:
             db.refresh(db_invoice)
             return db_invoice
 
+        except IntegrityError as e:
+            db.rollback()
+            raise ValueError(
+                "This frame is already on another invoice. Retry that invoice instead of creating a new one."
+            ) from e
         except Exception as e:
             logger.error(f"Invoice creation/sync process warning: {e}")
             # If we already added it to DB, we commit what we have (Offline mode)
@@ -271,7 +369,21 @@ class InvoiceService:
         Tries to upload a single invoice to FBR.
         Updates status based on response.
         Handles both immediate and background syncs.
+
+        A PENDING invoice is claimed as PROCESSING and that claim is saved
+        before the HTTP call. A timeout or a lost response becomes UNKNOWN.
+        UNKNOWN is not submitted again. FAILED is only an answer from FBR
+        that refuses the invoice. The frame stays SOLD in every case.
         """
+        if invoice.is_fiscalized or invoice.sync_status in ("SYNCED", "UNKNOWN", "PROCESSING", "FAILED"):
+            logger.warning(
+                "Not submitting invoice %s while it is %s.",
+                invoice.invoice_number, invoice.sync_status,
+            )
+            return
+        if not self._claim_submission(db, invoice):
+            logger.warning("Invoice %s is already being submitted.", invoice.invoice_number)
+            return
         try:
             # Prepare data for client
             # Retrieve customer details
@@ -289,6 +401,7 @@ class InvoiceService:
                 "total_further_tax": invoice.total_further_tax,
                 "total_quantity": invoice.total_quantity,
                 "total_amount": invoice.total_amount,
+                "discount": invoice.discount or 0.0,
                 "payment_mode": invoice.payment_mode,
                 "ref_usin": None,
                 "items": [
@@ -402,8 +515,6 @@ class InvoiceService:
                 invoice.status_updated_at = datetime.utcnow()
                 invoice.fbr_response_message = "FBR returned echoed Invoice Number (FBR Glitch)"
                 invoice.fbr_full_response = response
-                # We raise an exception so the UI knows it was a critical error
-                raise Exception("FBR returned echoed Invoice Number. Please check FBR Portal.")
             else:
                 # API returned but with error (e.g. Logic Error)
                 # Keep as FAILED so user checks it.
@@ -413,60 +524,403 @@ class InvoiceService:
                 invoice.fbr_full_response = response
                 logger.warning(f"FBR API Error for {invoice.invoice_number}: {invoice.fbr_response_message}")
                 
-            db.add(invoice) # Ensure update
-            # Note: Commit is handled by caller (create_invoice or background sync)
+            db.add(invoice)
             
-        except requests.RequestException as re:
-            # Network Error -> Keep as PENDING for retry
-            logger.warning(f"Network error syncing {invoice.invoice_number}: {re}")
-            invoice.sync_status = "PENDING"
+        except FBRTransportError as transport_error:
+            logger.warning(f"FBR result unknown for {invoice.invoice_number}: {transport_error}")
+            invoice.sync_status = "UNKNOWN"
             invoice.status_updated_at = datetime.utcnow()
-            invoice.fbr_response_message = _safe_message(f"Network Error - Queued for retry: {re}")
+            invoice.fbr_response_message = _safe_message(
+                f"FBR did not confirm this invoice. Reconcile before retrying. {transport_error}"
+            )
+            db.add(invoice)
+
+        except FBRRejectedError as rejected:
+            logger.warning(f"FBR rejected {invoice.invoice_number}: {rejected}")
+            invoice.sync_status = "FAILED"
+            invoice.status_updated_at = datetime.utcnow()
+            invoice.fbr_response_message = _safe_message(rejected)
+            db.add(invoice)
+
+        except requests.RequestException as re:
+            logger.warning(f"FBR result unknown for {invoice.invoice_number}: {re}")
+            invoice.sync_status = "UNKNOWN"
+            invoice.status_updated_at = datetime.utcnow()
+            invoice.fbr_response_message = _safe_message(
+                f"FBR did not confirm this invoice. Reconcile before retrying. {re}"
+            )
             db.add(invoice)
 
         except RetryError as re:
-            # Tenacity RetryError -> Check if underlying cause is Network Error
-            # If so, keep as PENDING. If not, FAILED.
             last_attempt = re.last_attempt
             try:
                 original_exception = last_attempt.exception()
-                if isinstance(original_exception, requests.RequestException):
-                    logger.warning(f"Max retries exhausted for {invoice.invoice_number} due to Network Error: {original_exception}")
-                    invoice.sync_status = "PENDING"
-                    invoice.status_updated_at = datetime.utcnow()
-                    invoice.fbr_response_message = _safe_message(f"Network Error (Max Retries) - Queued for retry: {original_exception}")
-                else:
-                    logger.error(f"Max retries exhausted for {invoice.invoice_number} due to Logic Error: {original_exception}")
-                    invoice.sync_status = "FAILED"
-                    invoice.status_updated_at = datetime.utcnow()
-                    invoice.fbr_response_message = _safe_message(f"Failed after retries: {original_exception}")
             except Exception:
-                 # Fallback if we can't extract exception
-                 logger.error(f"RetryError caught but failed to extract cause: {re}")
-                 invoice.sync_status = "FAILED"
-                 invoice.status_updated_at = datetime.utcnow()
-                 invoice.fbr_response_message = "Failed after retries"
-            
+                original_exception = re
+            if isinstance(original_exception, (requests.RequestException, FBRTransportError)):
+                invoice.sync_status = "UNKNOWN"
+                invoice.fbr_response_message = _safe_message(
+                    f"FBR did not confirm this invoice. Reconcile before retrying. {original_exception}"
+                )
+            else:
+                invoice.sync_status = "FAILED"
+                invoice.fbr_response_message = _safe_message(f"FBR rejected the invoice: {original_exception}")
+            invoice.status_updated_at = datetime.utcnow()
             db.add(invoice)
             
         except Exception as e:
-            # Other errors (Data validation, etc) -> FAILED
             logger.error(f"Invoice sync failed: {e}")
             invoice.sync_status = "FAILED"
             invoice.status_updated_at = datetime.utcnow()
             invoice.fbr_response_message = _safe_message(e)
             db.add(invoice)
 
+        invoice.is_processing = False
+        self._append_submission_log(invoice, invoice.sync_status, invoice.fbr_response_message)
+        self._align_stock_with_sync_status(db, invoice)
+        db.commit()
+
+    def _claim_submission(self, db: Session, invoice: Invoice) -> bool:
+        """Save PROCESSING before the HTTP call so a crash cannot look like 'not sent'."""
+        now = datetime.utcnow()
+        claimed = (
+            db.query(Invoice)
+            .filter(
+                Invoice.id == invoice.id,
+                Invoice.sync_status == "PENDING",
+                Invoice.is_fiscalized == False,
+            )
+            .update(
+                {
+                    Invoice.sync_status: "PROCESSING",
+                    Invoice.is_processing: True,
+                    Invoice.status_updated_at: now,
+                    Invoice.upload_attempts: (Invoice.upload_attempts or 0) + 1,
+                },
+                synchronize_session="fetch",
+            )
+        )
+        if claimed != 1:
+            return False
+        db.commit()
+        db.refresh(invoice)
+        return True
+
+    def _append_submission_log(self, invoice: Invoice, status: str, message: str) -> None:
+        history = list(invoice.submission_log or [])
+        history.append({
+            "at": datetime.utcnow().isoformat(timespec="seconds"),
+            "status": status,
+            "message": _safe_message(message, 500),
+        })
+        invoice.submission_log = history[-50:]
+
+    def _align_stock_with_sync_status(self, db: Session, invoice: Invoice) -> None:
+        """Keep the frame SOLD for as long as the invoice exists.
+
+        Stock is returned only by delete_invoice, and only after FBR has
+        explicitly rejected the invoice or the invoice was never sent.
+        """
+        for item in list(invoice.items or []):
+            bike = None
+            if item.motorcycle_id:
+                bike = db.query(Motorcycle).filter(Motorcycle.id == item.motorcycle_id).first()
+            if bike is not None and bike.status != "SOLD":
+                logger.info(
+                    f"AUDIT: Chassis {bike.chassis_number} kept SOLD "
+                    f"because invoice {invoice.invoice_number} is {invoice.sync_status}."
+                )
+                bike.status = "SOLD"
+                db.add(bike)
+
+    def reconcile_unknown_submission(
+        self, db: Session, invoice_id: int, fbr_accepted: bool, fbr_invoice_number: Optional[str] = None,
+    ) -> Invoice:
+        """Record what the FBR portal shows for an UNKNOWN invoice.
+
+        This client has no invoice-status request. The same invoice is updated
+        in place. Accepted sales are marked SYNCED. Sales the portal does not
+        have become PENDING so that same invoice can be sent again.
+        """
+        invoice = db.query(Invoice).filter(Invoice.id == invoice_id).first()
+        if invoice is None:
+            raise ValueError("Invoice not found.")
+        if invoice.sync_status != "UNKNOWN":
+            raise ValueError(
+                f"Invoice {invoice.invoice_number} is {invoice.sync_status}. "
+                "Only an unconfirmed submission can be reconciled."
+            )
+        if fbr_accepted:
+            number = (fbr_invoice_number or "").strip()
+            if not number:
+                raise ValueError("Enter the FBR invoice number shown on the portal.")
+            invoice.fbr_invoice_number = number
+            invoice.usin = number
+            invoice.is_fiscalized = True
+            invoice.sync_status = "SYNCED"
+            invoice.fbr_response_code = "100"
+            invoice.fbr_response_message = _safe_message("Reconciled from the FBR portal: accepted.")
+        else:
+            invoice.sync_status = "PENDING"
+            invoice.is_processing = False
+            invoice.next_upload_attempt = None
+            invoice.fbr_response_message = _safe_message(
+                "Reconciled from the FBR portal: not accepted. This same invoice can be sent again."
+            )
+        invoice.status_updated_at = datetime.utcnow()
+        self._append_submission_log(invoice, invoice.sync_status, invoice.fbr_response_message)
+        self._align_stock_with_sync_status(db, invoice)
+        db.add(invoice)
+        db.commit()
+        db.refresh(invoice)
+        return invoice
+
+    def quarantine_interrupted_submissions(self, db: Optional[Session] = None) -> int:
+        """A crash mid-submission leaves PROCESSING. That result is unknown."""
+        owns_session = db is None
+        if owns_session:
+            from app.db.session import SessionLocal
+            db = SessionLocal()
+        try:
+            rows = db.query(Invoice).filter(
+                (Invoice.sync_status == "PROCESSING") | (Invoice.is_processing == True)
+            ).all()
+            quarantined = 0
+            for invoice in rows:
+                if invoice.sync_status in ("PROCESSING", "PENDING"):
+                    invoice.sync_status = "UNKNOWN"
+                    invoice.fbr_response_message = _safe_message(
+                        "Submission was interrupted before FBR's answer was saved. Reconcile before retrying."
+                    )
+                    self._append_submission_log(invoice, "UNKNOWN", invoice.fbr_response_message)
+                    quarantined += 1
+                invoice.is_processing = False
+                invoice.status_updated_at = datetime.utcnow()
+                self._align_stock_with_sync_status(db, invoice)
+            if rows:
+                db.commit()
+            return quarantined
+        finally:
+            if owns_session:
+                db.close()
+
+    def failed_invoice_editor_data(self, db: Session, invoice_id: int) -> dict:
+        """The fields a cashier can correct on a failed invoice before retrying it."""
+        invoice = db.query(Invoice).filter(Invoice.id == invoice_id).first()
+        if invoice is None or invoice.sync_status != "FAILED":
+            raise ValueError("Only a failed invoice can be edited.")
+        item = invoice.items[0] if invoice.items else None
+        bike = item.motorcycle if item is not None else None
+        customer = invoice.customer
+        model_name = ""
+        if bike is not None and bike.product_model is not None:
+            model_name = bike.product_model.model_name or ""
+        return {
+            "invoice_id": invoice.id,
+            "invoice_number": invoice.invoice_number,
+            "error": invoice.fbr_response_message or "",
+            "buyer_name": customer.name if customer else "",
+            "buyer_father_name": customer.father_name if customer else "",
+            "buyer_cnic": customer.cnic if customer else "",
+            "buyer_phone": customer.phone if customer else "",
+            "buyer_address": customer.address if customer else "",
+            "buyer_ntn": customer.ntn if customer else "",
+            "has_motorcycle": bike is not None,
+            "chassis_number": bike.chassis_number if bike else "",
+            "engine_number": bike.engine_number if bike else "",
+            "model_name": model_name,
+            "color": bike.color if bike else "",
+            "sale_value": item.sale_value if item else invoice.total_sale_value,
+            "tax_charged": item.tax_charged if item else invoice.total_tax_charged,
+            "further_tax": item.further_tax if item else invoice.total_further_tax,
+            "discount": item.discount if item else (invoice.discount or 0),
+            "payment_mode": invoice.payment_mode or "Cash",
+            "invoice_type": item.invoice_type if item else "",
+        }
+
+    def update_failed_invoice(self, db: Session, invoice_id: int, changes: dict) -> Invoice:
+        """Save corrections on a failed invoice. The invoice number and frame stay put.
+
+        Retry still uploads this same record. A synced, pending, or unconfirmed
+        invoice is not edited here.
+        """
+        from app.qt_ui import form_validation
+
+        invoice = db.query(Invoice).filter(Invoice.id == invoice_id).first()
+        if invoice is None or invoice.sync_status != "FAILED" or invoice.is_fiscalized:
+            raise ValueError("Only a failed invoice can be edited. This invoice was not changed.")
+        item = invoice.items[0] if invoice.items else None
+        if item is None:
+            raise ValueError("This invoice has no line to update.")
+        customer = invoice.customer
+        if customer is None:
+            raise ValueError("This invoice has no buyer to update.")
+
+        name = (changes.get("buyer_name") or "").strip()
+        father = (changes.get("buyer_father_name") or "").strip()
+        phone = (changes.get("buyer_phone") or "").strip()
+        address = (changes.get("buyer_address") or "").strip()
+        cnic = _format_cnic(changes.get("buyer_cnic") or "")
+        problems = [
+            form_validation.person_name_rule("Buyer name")(name),
+            form_validation.person_name_rule("Father name")(father),
+            form_validation.cnic_rule(cnic),
+            form_validation.phone_rule(phone),
+            form_validation.address_rule(address),
+        ]
+        problems = [p for p in problems if p]
+        if problems:
+            raise ValueError(" ".join(problems))
+
+        other = (
+            db.query(Customer)
+            .filter(Customer.cnic == cnic, Customer.id != customer.id)
+            .first()
+        )
+        if other is not None:
+            raise ValueError(f"CNIC {cnic} already belongs to {other.name}.")
+
+        ntn = form_validation.ntn_for_fbr(changes.get("buyer_ntn") or "")
+        try:
+            self._write_failed_invoice_changes(
+                db, invoice, item, customer, changes, name, father, phone, address, cnic, ntn,
+            )
+            db.commit()
+        except ValueError:
+            db.rollback()
+            raise
+        except IntegrityError:
+            db.rollback()
+            raise ValueError("Those motorcycle details are already used on another record.")
+        db.refresh(invoice)
+        return invoice
+
+    def _write_failed_invoice_changes(
+        self, db, invoice, item, customer, changes, name, father, phone, address, cnic, ntn,
+    ) -> None:
+        customer.name = name.upper()
+        customer.father_name = father.upper()
+        customer.phone = phone
+        customer.address = address.upper()
+        customer.cnic = cnic
+        customer.ntn = ntn or ""
+
+        payment_mode = (changes.get("payment_mode") or "Cash").strip()
+        if payment_mode not in ("Cash", "Card", "Gift Voucher", "Loyalty Card", "Mixed", "Cheque"):
+            raise ValueError("Payment mode is not valid.")
+        invoice.payment_mode = payment_mode
+
+        sale_value = money(changes.get("sale_value"))
+        tax_charged = money(changes.get("tax_charged"))
+        further_tax = money(changes.get("further_tax"))
+        line_discount = money(item.discount or 0)
+        if min(sale_value, tax_charged, further_tax, line_discount) < 0:
+            raise ValueError("Prices, taxes, and discounts cannot be negative.")
+        if line_discount > sale_value + tax_charged + further_tax:
+            raise ValueError("Discount cannot be greater than the sale, tax, and further tax.")
+        item.sale_value = money_float(sale_value)
+        item.tax_charged = money_float(tax_charged)
+        item.further_tax = money_float(further_tax)
+        item.total_amount = money_float(sale_value + tax_charged + further_tax - line_discount)
+        if changes.get("invoice_type"):
+            item.invoice_type = _stored_invoice_type(changes.get("invoice_type"))
+
+        bike = item.motorcycle
+        if bike is not None:
+            self._apply_failed_invoice_motorcycle(db, invoice, item, bike, changes)
+
+        total_sale = money(0)
+        total_tax = money(0)
+        total_further = money(0)
+        total_amount = money(0)
+        total_discount = money(0)
+        for line in invoice.items:
+            total_sale += money(line.sale_value)
+            total_tax += money(line.tax_charged)
+            total_further += money(line.further_tax)
+            total_amount += money(line.total_amount)
+            total_discount += money(line.discount or 0)
+        invoice.total_sale_value = money_float(total_sale)
+        invoice.total_tax_charged = money_float(total_tax)
+        invoice.total_further_tax = money_float(total_further)
+        invoice.total_amount = money_float(total_amount)
+        invoice.discount = money_float(total_discount)
+        invoice.sync_status = "FAILED"
+        self._append_submission_log(invoice, "FAILED", "Invoice details were corrected before retry.")
+
+    def _apply_failed_invoice_motorcycle(self, db, invoice, item, bike, changes) -> None:
+        from app.qt_ui import form_validation
+
+        chassis = (changes.get("chassis_number") or "").strip().upper()
+        engine = (changes.get("engine_number") or "").strip().upper()
+        model_name = (changes.get("model_name") or "").strip()
+        color = (changes.get("color") or "").strip().upper()
+        problems = [
+            form_validation.machine_number_rule("Chassis number")(chassis),
+            form_validation.machine_number_rule("Engine number")(engine),
+            form_validation.required("Model is required.")(model_name),
+            form_validation.required("Color is required.")(color),
+        ]
+        problems = [p for p in problems if p]
+        if problems:
+            raise ValueError(" ".join(problems))
+
+        if chassis != (bike.chassis_number or "").upper():
+            taken = (
+                db.query(Motorcycle)
+                .filter(Motorcycle.chassis_number == chassis, Motorcycle.id != bike.id)
+                .first()
+            )
+            held = self.blocking_invoice_for_chassis(db, chassis)
+            if held is not None and held.id != invoice.id:
+                raise ValueError(
+                    f"Chassis {chassis} is already on invoice {held.invoice_number}. "
+                    "This invoice keeps its current frame."
+                )
+            if taken is not None:
+                raise ValueError(
+                    f"Chassis {chassis} already exists in inventory. This invoice keeps its current frame."
+                )
+            self._lock_motorcycle(db, bike.chassis_number)
+            bike.chassis_number = chassis
+
+        if engine != (bike.engine_number or "").upper():
+            taken_engine = (
+                db.query(Motorcycle)
+                .filter(Motorcycle.engine_number == engine, Motorcycle.id != bike.id)
+                .first()
+            )
+            if taken_engine is not None:
+                raise ValueError(f"Engine number {engine} is already registered to chassis {taken_engine.chassis_number}.")
+            bike.engine_number = engine
+
+        old_model = bike.product_model.model_name if bike.product_model else ""
+        old_color = bike.color or ""
+        product_model = db.query(ProductModel).filter(ProductModel.model_name == model_name).first()
+        if product_model is None:
+            raise ValueError(f"Model {model_name} is not in the model list.")
+        bike.product_model_id = product_model.id
+        bike.color = color
+        bike.status = "SOLD"
+        if model_name != old_model or color != old_color:
+            prefix = item.item_name or "Motorcycle"
+            old_suffix = f"{old_model} {old_color}".strip()
+            if old_suffix and prefix.endswith(old_suffix):
+                prefix = prefix[: -len(old_suffix)].rstrip()
+            item.item_name = f"{prefix} {model_name} {color}".strip()[:100]
+            code = item.item_code or "MOTO"
+            old_code_suffix = f"-{old_model}-{old_color}"
+            if code.endswith(old_code_suffix):
+                code = code[: -len(old_code_suffix)]
+            item.item_code = f"{code}-{model_name}-{color}"[:50]
+
     def delete_invoice(self, db: Session, invoice_id: int) -> bool:
         """
-        Deletes a locally-saved invoice that never synced to FBR (sync_status
-        FAILED or PENDING). Refuses to delete an invoice that is already
-        fiscalized (is_fiscalized True / SYNCED), since FBR already has a
-        record of it and the local copy must stay in sync with that record.
+        Deletes an invoice only when the frame may be sold again.
 
-        Any Motorcycle this invoice marked SOLD is restored to IN_STOCK, since
-        the invoice never actually fiscalized - the sale is being undone, not
-        just its paperwork.
+        That is a confirmed FBR rejection (FAILED), or a PENDING invoice that
+        was never sent. PENDING, PROCESSING, and UNKNOWN submissions keep the
+        frame. A fiscalized invoice cannot be deleted.
         """
         invoice = db.query(Invoice).filter(Invoice.id == invoice_id).first()
         if not invoice:
@@ -474,6 +928,16 @@ class InvoiceService:
         if invoice.is_fiscalized or invoice.sync_status == "SYNCED":
             raise ValueError(
                 f"Invoice {invoice.invoice_number} is already fiscalized with FBR and cannot be deleted."
+            )
+        never_sent = (
+            invoice.sync_status == "PENDING"
+            and not invoice.is_processing
+            and (invoice.upload_attempts or 0) == 0
+        )
+        if invoice.sync_status != "FAILED" and not never_sent:
+            raise ValueError(
+                f"Invoice {invoice.invoice_number} is {invoice.sync_status}. "
+                "The frame stays reserved until FBR's result is known. A timeout is not a rejection."
             )
 
         restored_chassis = []

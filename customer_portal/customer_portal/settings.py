@@ -1,5 +1,6 @@
 
 import os
+import secrets
 import sys
 import urllib.parse
 from pathlib import Path
@@ -10,12 +11,38 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 sys.path.append(str(BASE_DIR.parent))
 
 load_dotenv(os.path.join(BASE_DIR, '.env'))
+load_dotenv(os.path.join(BASE_DIR.parent, '.env'))
 
-SECRET_KEY = os.getenv('DJANGO_SECRET_KEY', 'django-insecure-change-this-in-production-!@#$%^&*()')
 
-DEBUG = os.getenv('DJANGO_DEBUG', 'True') == 'True'
+def _django_secret_key() -> str:
+    """Use DJANGO_SECRET_KEY when it is set. Otherwise keep a random key in
+    customer_portal/.django_secret so restarts do not log everyone out and
+    the process never falls back to a publicly known default.
+    """
+    configured = (os.getenv("DJANGO_SECRET_KEY") or "").strip()
+    if configured and not configured.startswith("django-insecure-"):
+        return configured
 
-ALLOWED_HOSTS = ['*']
+    key_path = BASE_DIR / ".django_secret"
+    try:
+        existing = key_path.read_text(encoding="utf-8").strip() if key_path.exists() else ""
+        if len(existing) >= 32:
+            return existing
+        generated = secrets.token_urlsafe(48)
+        key_path.write_text(generated, encoding="utf-8")
+        return generated
+    except OSError:
+        return secrets.token_urlsafe(48)
+
+
+SECRET_KEY = _django_secret_key()
+
+# Debug stays off unless a developer opts in. The old default of True
+# exposed tracebacks on any host.
+DEBUG = os.getenv('DJANGO_DEBUG', 'False') == 'True'
+
+_allowed = os.getenv("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1")
+ALLOWED_HOSTS = [host.strip() for host in _allowed.split(",") if host.strip()]
 
 INSTALLED_APPS = [
     'django.contrib.admin',

@@ -321,12 +321,19 @@ def main() -> None:
 
     startup.set_status("Checking database…")
     db_success, db_status = check_connection()
-    if not db_success and db_status != "DATABASE_MISSING":
+    if not db_success:
         startup.close()
+        if db_status == "DATABASE_MISSING":
+            detail = (
+                "The configured MySQL database does not exist and could not be created. "
+                "The application will not open an empty temporary database."
+            )
+        else:
+            detail = db_status or "Unknown database error"
         QMessageBox.critical(
             None,
             "Connection Error",
-            f"Database connection failed:\n{db_status}\n\nPlease check your server and restart the application.",
+            f"Database connection failed:\n{detail}\n\nPlease check your server and restart the application.",
         )
         sys.exit(1)
 

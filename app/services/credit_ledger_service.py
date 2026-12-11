@@ -16,6 +16,23 @@ class CreditLedgerService:
     def _get_db(self) -> Session:
         return SessionLocal()
 
+    def _is_mysql(self, db: Session) -> bool:
+        bind = db.get_bind()
+        return bind is not None and bind.dialect.name == "mysql"
+
+    def _chassis_equals(self, db: Session, column, value: str):
+        from sqlalchemy import collate
+        if self._is_mysql(db):
+            return collate(column, "utf8mb4_unicode_ci") == value
+        return func.upper(column) == (value or "").upper()
+
+    def _latest_buyer_balance(self, db: Session, buyer_id: int) -> float:
+        query = db.query(BuyerLedger).filter(BuyerLedger.buyer_id == buyer_id).order_by(desc(BuyerLedger.id))
+        if self._is_mysql(db):
+            query = query.with_for_update()
+        last_ledger = query.first()
+        return last_ledger.balance if last_ledger else 0.0
+
     def get_buyer_suggestions(self, query: str) -> List[Dict[str, Any]]:
         """Search for buyer names, phones, or CNICs and return details."""
         db = self._get_db()
@@ -62,11 +79,14 @@ class CreditLedgerService:
             if not search_text: return []
 
             from sqlalchemy import collate
-            
-            # Subquery to identify chassis numbers already used in a credit sale
-            sold_credit_chassis = db.query(
-                collate(CreditSaleItem.chassis_number, 'utf8mb4_unicode_ci')
-            )
+
+            if self._is_mysql(db):
+                chassis_key = collate(Motorcycle.chassis_number, "utf8mb4_unicode_ci")
+                sold_credit_chassis = db.query(collate(CreditSaleItem.chassis_number, "utf8mb4_unicode_ci"))
+            else:
+                chassis_key = func.upper(Motorcycle.chassis_number)
+                sold_credit_chassis = db.query(func.upper(CreditSaleItem.chassis_number))
+                search_text = search_text.upper()
 
             # Core Query: Fetch from inventory (Motorcycle table)
             stmt = db.query(
@@ -79,8 +99,8 @@ class CreditLedgerService:
             ).outerjoin(
                 Price, (Price.product_model_id == ProductModel.id) & (Price.expiration_date.is_(None))
             ).filter(
-                collate(Motorcycle.chassis_number, 'utf8mb4_unicode_ci').ilike(f"%{search_text}%"),
-                ~collate(Motorcycle.chassis_number, 'utf8mb4_unicode_ci').in_(sold_credit_chassis)
+                chassis_key.ilike(f"%{search_text}%"),
+                ~chassis_key.in_(sold_credit_chassis)
             ).distinct()
 
             results = stmt.limit(20).all()
@@ -99,25 +119,30 @@ class CreditLedgerService:
         finally:
             db.close()
 
-    def check_chassis_unique(self, chassis_number: str) -> bool:
-        """Check if chassis has already been sold on credit."""
-        db = self._get_db()
+    def check_chassis_unique(self, chassis_number: str, db: Optional[Session] = None) -> bool:
+        """Check if chassis has already been sold on credit.
+
+        Pass the caller's session when this check is part of a sale, so it
+        sees uncommitted rows in that transaction instead of a second connection.
+        """
+        own_session = db is None
+        if own_session:
+            db = self._get_db()
         try:
-            from sqlalchemy import collate
             exists = db.query(CreditSaleItem).filter(
-                collate(CreditSaleItem.chassis_number, 'utf8mb4_unicode_ci') == chassis_number
+                self._chassis_equals(db, CreditSaleItem.chassis_number, chassis_number)
             ).first()
             return exists is None
         finally:
-            db.close()
+            if own_session:
+                db.close()
 
     def check_chassis_exists(self, chassis_number: str) -> bool:
         """Check if a chassis exists in the inventory at all."""
         db = self._get_db()
         try:
-            from sqlalchemy import collate
             record = db.query(Motorcycle).filter(
-                collate(Motorcycle.chassis_number, 'utf8mb4_unicode_ci') == chassis_number
+                self._chassis_equals(db, Motorcycle.chassis_number, chassis_number)
             ).first()
             return record is not None
         finally:
@@ -127,14 +152,13 @@ class CreditLedgerService:
         """Check if a chassis is SOLD and has a valid FBR invoice."""
         db = self._get_db()
         try:
-            from sqlalchemy import collate
             chassis_number = (chassis_number or "").strip().upper()
             record = db.query(Invoice).join(
                 InvoiceItem, InvoiceItem.invoice_id == Invoice.id
             ).join(
                 Motorcycle, Motorcycle.id == InvoiceItem.motorcycle_id
             ).filter(
-                collate(Motorcycle.chassis_number, 'utf8mb4_unicode_ci') == chassis_number,
+                self._chassis_equals(db, Motorcycle.chassis_number, chassis_number),
                 Motorcycle.status == 'SOLD',
                 or_(
                     Invoice.is_fiscalized == True,
@@ -156,15 +180,11 @@ class CreditLedgerService:
             db.flush()
 
             # 2. Add Items, Update Inventory, and Create Individual Ledger Entries
-            # Get latest balance to start progressive calculation
-            last_ledger = db.query(BuyerLedger).filter(
-                BuyerLedger.buyer_id == sale.buyer_id
-            ).order_by(desc(BuyerLedger.id)).first()
-            current_balance = last_ledger.balance if last_ledger else 0.0
+            current_balance = self._latest_buyer_balance(db, sale.buyer_id)
 
             for item_data in items:
                 # Check uniqueness at DB level
-                if not self.check_chassis_unique(item_data['chassis_number']):
+                if not self.check_chassis_unique(item_data['chassis_number'], db=db):
                     raise ValueError(f"Chassis {item_data['chassis_number']} already sold on credit.")
                 
                 # Extract description before creating CreditSaleItem model
@@ -270,11 +290,7 @@ class CreditLedgerService:
             db.add(payment)
             db.flush()
 
-            # Get latest balance
-            last_ledger = db.query(BuyerLedger).filter(
-                BuyerLedger.buyer_id == payment.buyer_id
-            ).order_by(desc(BuyerLedger.id)).first()
-            current_balance = last_ledger.balance if last_ledger else 0.0
+            current_balance = self._latest_buyer_balance(db, payment.buyer_id)
 
             # Reference suffix for descriptions
             ref_suffix = f"\nRef: {payment.invoice_reference}" if payment.invoice_reference and payment.invoice_reference.strip() else ""

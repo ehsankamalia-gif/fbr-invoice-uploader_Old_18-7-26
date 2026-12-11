@@ -2,7 +2,7 @@ import pytest
 from unittest.mock import patch, MagicMock
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
-from app.db.models import Base, Invoice, InvoiceItem, Motorcycle
+from app.db.models import Base, Invoice, InvoiceItem, Motorcycle, ProductModel
 from app.services.invoice_service import InvoiceService
 from app.api.schemas import InvoiceCreate, InvoiceItemCreate
 from app.core.config import settings
@@ -111,7 +111,8 @@ def test_create_invoice_fbr_exception(db_session, invoice_service):
         sale_value=100000.0, tax_charged=18000.0, total_amount=118000.0, pct_code="87112010"
     )
     invoice_in = InvoiceCreate(
-        invoice_number="INV-EXC-001", items=[item], datetime=datetime.now()
+        invoice_number="INV-EXC-001", buyer_cnic="3330312345671", buyer_name="BUYER",
+        items=[item], datetime=datetime.now(),
     )
 
     with patch("app.services.invoice_service.fbr_client.post_invoice") as mock_post:
@@ -131,37 +132,35 @@ def test_create_invoice_fbr_exception(db_session, invoice_service):
         assert db_inv is not None
 
 def test_create_invoice_inventory_rollback(db_session, invoice_service):
-    """
-    Test that Inventory changes (Motorcycle status) are rolled back if FBR fails.
-    """
-    # Setup Inventory
+    """A local or FBR failure keeps the frame reserved on the saved invoice."""
+    model = ProductModel(model_name="CD70", make="Honda")
+    db_session.add(model)
+    db_session.flush()
     bike = Motorcycle(
-        chassis_number="CH-123", engine_number="ENG-123", 
-        model="CD70", color="Red", status="IN_STOCK",
+        chassis_number="CH-123", engine_number="ENG-123",
+        product_model_id=model.id, color="Red", status="IN_STOCK",
         cost_price=50000, sale_price=60000, year=2023
     )
     db_session.add(bike)
     db_session.commit()
-    
-    # Prepare Invoice
+
     item = InvoiceItemCreate(
-        item_code="MOTO-001", item_name="Honda CD70", quantity=1, tax_rate=18.0, 
+        item_code="MOTO-001", item_name="Honda CD70", quantity=1, tax_rate=18.0,
         sale_value=100000.0, tax_charged=18000.0, total_amount=118000.0, pct_code="87112010",
-        chassis_number="CH-123", engine_number="ENG-123"
+        chassis_number="CH-123", engine_number="ENG-123", model_name="CD70", color="Red",
     )
     invoice_in = InvoiceCreate(
-        invoice_number="INV-ROLLBACK-001", items=[item], datetime=datetime.now()
+        invoice_number="INV-ROLLBACK-001", buyer_cnic="3330312345671", buyer_name="BUYER",
+        items=[item], datetime=datetime.now(),
     )
-    
+
     with patch("app.services.invoice_service.fbr_client.post_invoice") as mock_post:
         mock_post.side_effect = Exception("FBR Down")
-        
-        with pytest.raises(Exception):
-            invoice_service.create_invoice(db_session, invoice_in)
-            
-        # Verify Bike is still IN_STOCK (Rollback successful)
+        result = invoice_service.create_invoice(db_session, invoice_in)
+
+        assert result.sync_status == "FAILED"
         db_session.refresh(bike)
-        assert bike.status == "IN_STOCK"
+        assert bike.status == "SOLD"
 
 def test_create_invoice_fbr_echo_failure(db_session, invoice_service):
     """

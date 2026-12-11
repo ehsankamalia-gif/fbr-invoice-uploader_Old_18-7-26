@@ -32,8 +32,9 @@ INDEPENDENCE RULES (read before editing anything in this package):
    not new changes to main_window.py.
 
 4. This module never touches the Invoice form, invoice_service, or
-   anything that builds the FBR submission payload. It has no FBR
-   integration.
+   app.api.fbr_client. It submits spare-parts sales through its own
+   payload and submission services (spare_parts.services.fbr_payload_service
+   and fbr_submission_service), which do not import the motorcycle invoice path.
 
 5. Deleting this spare_parts/ folder and the one menu entry in
    main_window.py must leave the rest of the app running normally - this

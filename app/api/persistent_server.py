@@ -274,7 +274,7 @@ def run_supervisor(host: str, port: int) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Persistent supervisor for the FastAPI server.")
-    parser.add_argument("--host", default="0.0.0.0")
+    parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
     args = parser.parse_args()
 

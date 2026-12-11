@@ -5,7 +5,7 @@
 [Setup]
 AppId={{EHSAN-TRADER-FBR-SYSTEM-2026}}
 AppName=Ehsan Trader FBR System
-AppVersion=1.0.0
+AppVersion=1.1.4
 AppPublisher=Ehsan Trader
 DefaultDirName={autopf}\EhsanTraderFBR
 DefaultGroupName=Ehsan Trader
@@ -65,7 +65,7 @@ procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
   begin
-    RegWriteStringValue(HKEY_LOCAL_MACHINE, 'Software\EhsanTrader', 'Version', '1.0.0');
+    RegWriteStringValue(HKEY_LOCAL_MACHINE, 'Software\EhsanTrader', 'Version', '1.1.4');
     RegWriteStringValue(HKEY_LOCAL_MACHINE, 'Software\EhsanTrader', 'InstallPath', ExpandConstant('{app}'));
 
     if MySqlServerDetected() then

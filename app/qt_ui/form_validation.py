@@ -1,9 +1,9 @@
 """Inline form validation for the desktop invoice form.
 
-PRESENTATION ONLY. The rules below are the same rules (same regexes, same
-messages) the form already enforced in _validate_invoice_form /
-_check_invoice_form_completeness - what is accepted and what is rejected has not
-changed. What this adds is how problems are SHOWN:
+The rules below are what the invoice form accepts. _validate_invoice_form and
+_check_invoice_form_completeness call these same functions, so the live field
+checks and the Submit check cannot drift. What this module also does is show
+problems:
 
   * a red border + short message right under the offending field, and a green
     tick / red warning icon inside text fields;
@@ -51,7 +51,54 @@ def cnic_rule(text: str) -> Optional[str]:
         return "CNIC is required."
     if not _CNIC_RE.match(text):
         return "Format must be 12345-1234567-1."
+    digits = "".join(ch for ch in text if ch.isdigit())
+    if len(set(digits)) == 1:
+        return "CNIC cannot be the same digit repeated."
     return None
+
+
+_NTN_COMPLETE = re.compile(r"^\d{7}(?:-\d)?$")
+
+
+def ntn_is_blank(text: str) -> bool:
+    """No NTN: empty, or only a dash typed in place of a number."""
+    text = (text or "").strip()
+    return text == "" or set(text) <= {"-"}
+
+
+def ntn_rule(text: str) -> Optional[str]:
+    """NTN is optional. A blank, a dash, or an incomplete value never blocks the invoice."""
+    return None
+
+
+def ntn_for_fbr(text: str) -> Optional[str]:
+    """The NTN actually sent. Blank, a dash, incomplete, or all-one-digit values are omitted."""
+    text = (text or "").strip()
+    if ntn_is_blank(text) or not _NTN_COMPLETE.fullmatch(text):
+        return None
+    digits = "".join(ch for ch in text if ch.isdigit())
+    if len(set(digits)) == 1:
+        return None
+    return text
+
+
+def ntn_note(text: str) -> Optional[str]:
+    """Shown on the field when a typed NTN will be left off the invoice. Not an error."""
+    text = (text or "").strip()
+    if ntn_is_blank(text) or ntn_for_fbr(text):
+        return None
+    if _NTN_COMPLETE.fullmatch(text):
+        return "This NTN is not sent. Enter a real NTN, or leave the field blank."
+    return "Incomplete NTN is not sent. Leave it blank, or enter 1234567-8."
+
+
+def ntn_review_text(text: str) -> str:
+    sent = ntn_for_fbr(text)
+    if sent:
+        return sent
+    if ntn_is_blank(text):
+        return "—"
+    return "— (not sent)"
 
 
 def phone_rule(text: str) -> Optional[str]:
@@ -63,6 +110,61 @@ def phone_rule(text: str) -> Optional[str]:
     return None
 
 
+def person_name_rule(label: str) -> Callable[[str], Optional[str]]:
+    """Buyer and father names: letters and spaces, at least three letters."""
+
+    def check(text: str) -> Optional[str]:
+        letters = sum(1 for ch in (text or "") if ch.isalpha())
+        if letters == 0:
+            return f"{label} is required."
+        if letters < 3:
+            return f"{label} must be at least 3 letters."
+        return None
+
+    return check
+
+
+def address_rule(text: str) -> Optional[str]:
+    text = (text or "").strip()
+    if not text:
+        return "Address is required."
+    if len(text) < 5:
+        return "Address must be at least 5 characters."
+    return None
+
+
+def machine_number_rule(label: str) -> Callable[[str], Optional[str]]:
+    """Chassis and engine numbers. Spaces are rejected; hyphens are allowed."""
+
+    def check(text: str) -> Optional[str]:
+        text = (text or "").strip()
+        if not text:
+            return f"{label} is required."
+        if any(ch.isspace() for ch in text):
+            return f"{label} cannot contain spaces."
+        if len(text) < 4:
+            return f"{label} must be at least 4 characters."
+        if not any(ch.isalnum() for ch in text):
+            return f"{label} must include letters or digits."
+        return None
+
+    return check
+
+
+def ref_usin_required(invoice_type_label: str) -> bool:
+    """Debit notes and credit notes must point at the original invoice."""
+    label = (invoice_type_label or "").lower()
+    return "debit" in label or "credit" in label
+
+
+def reference_usin_rule(invoice_type_label: str, text: str) -> Optional[str]:
+    if not ref_usin_required(invoice_type_label):
+        return None
+    if (text or "").strip():
+        return None
+    return "Reference USIN is required for a debit or credit note."
+
+
 def amount_rule(value: float) -> Optional[str]:
     return None if value > 0 else "Amount (Excl. Tax) must be greater than zero."
 
@@ -70,6 +172,7 @@ def amount_rule(value: float) -> Optional[str]:
 # ---- colours ------------------------------------------------------------------------
 _ERROR = "#c0392b"
 _VALID = "#2e9e6b"
+_WARN = "#9a6700"
 
 _MESSAGE_QSS = f"QLabel {{ color: {_ERROR}; font-size: 11px; font-weight: 600; background: transparent; border: none; padding: 0px; }}"
 
@@ -108,6 +211,7 @@ class _Field:
     signature: object = None                     # the value this field was last checked against
     label: Optional[QLabel] = field(default=None, repr=False)
     action: Optional[QAction] = field(default=None, repr=False)
+    advisory: Optional[Callable[[QWidget], Optional[str]]] = None
 
 
 def _signature(widget: QWidget):
@@ -221,9 +325,14 @@ class _MessageLabel(QLabel):
         self.hide()
         field_widget.installEventFilter(self)
 
-    def set_message(self, text: str) -> None:
+    def set_message(self, text: str, tone: str = "error") -> None:
         self._full = text
         self.setToolTip(text)
+        color = _WARN if tone == "warn" else _ERROR
+        self.setStyleSheet(
+            f"QLabel {{ color: {color}; font-size: 11px; font-weight: 600; "
+            "background: transparent; border: none; padding: 0px; }}"
+        )
         self._reposition()
         self.setVisible(bool(text) and self._field.isVisible())
 
@@ -260,6 +369,7 @@ class FormValidator(QObject):
             banner.link_clicked.connect(self._on_banner_link)
         self._icon_error = _icon("fa5s.exclamation-circle", _ERROR)
         self._icon_valid = _icon("fa5s.check-circle", _VALID)
+        self._icon_warn = _icon("fa5s.exclamation-circle", _WARN)
         # Safety net: the app sets many fields programmatically with signals blocked
         # (customer autofill, chassis selection, the colour list, price lookup...), so
         # no change signal reaches us. This cheap check notices any field whose value
@@ -269,10 +379,15 @@ class FormValidator(QObject):
         self._poll.setInterval(250)
         self._poll.timeout.connect(self.refresh)
         self._poll.start()
+        # While a submit or Reset is clearing the form and placing the cursor,
+        # leaving a field must not paint "required" on the empty one.
+        self._suppress_touch = 0
 
     # ---- registration ----------------------------------------------------------------
-    def add_line_edit(self, widget: QLineEdit, key: str, rule: Callable[[str], Optional[str]]) -> None:
-        self._add(widget, key, lambda w: rule(w.text()), widget.textChanged)
+    def add_line_edit(self, widget: QLineEdit, key: str, rule: Callable[[str], Optional[str]],
+                      advisory: Callable[[str], Optional[str]] | None = None) -> None:
+        note = (lambda w, fn=advisory: fn(w.text())) if advisory is not None else None
+        self._add(widget, key, lambda w: rule(w.text()), widget.textChanged, note)
 
     def add_combo(self, widget: QComboBox, key: str, rule: Callable[[str], Optional[str]]) -> None:
         self._add(widget, key, lambda w: rule(w.currentText()), widget.currentTextChanged)
@@ -280,8 +395,8 @@ class FormValidator(QObject):
     def add_spin(self, widget: QAbstractSpinBox, key: str, rule: Callable[[float], Optional[str]]) -> None:
         self._add(widget, key, lambda w: rule(w.value()), widget.valueChanged)
 
-    def _add(self, widget: QWidget, key: str, check, signal) -> None:
-        f = _Field(widget=widget, key=key, check=check)
+    def _add(self, widget: QWidget, key: str, check, signal, advisory=None) -> None:
+        f = _Field(widget=widget, key=key, check=check, advisory=advisory)
         f.label = _MessageLabel(widget)
         if isinstance(widget, QLineEdit):
             f.action = QAction(widget)
@@ -299,6 +414,8 @@ class FormValidator(QObject):
     # ---- events ----------------------------------------------------------------------
     def eventFilter(self, obj, event):  # noqa: N802
         if event.type() == QEvent.Type.FocusOut:
+            if self._suppress_touch:
+                return False
             for f in self._fields:
                 w = f.widget
                 spin_edit = w.lineEdit() if isinstance(w, QAbstractSpinBox) else None
@@ -331,9 +448,18 @@ class FormValidator(QObject):
     def _evaluate(self, f: _Field) -> None:
         f.signature = _signature(f.widget)
         msg = self._message_for(f)
+        hint = f.advisory(f.widget) if msg is None and f.advisory is not None else None
         if msg is None:
-            state, text = ("neutral", "") if _is_blank(f.widget) else ("valid", "")
-        elif f.touched:
+            if hint:
+                state, text = "warn", hint
+            else:
+                blank = _is_blank(f.widget) or (
+                    f.key == "NTN"
+                    and isinstance(f.widget, QLineEdit)
+                    and ntn_is_blank(f.widget.text())
+                )
+                state, text = ("neutral", "") if blank else ("valid", "")
+        elif f.touched and not self._suppress_touch:
             state, text = "invalid", msg
         else:
             state, text = "neutral", ""
@@ -349,12 +475,21 @@ class FormValidator(QObject):
             style.polish(w)
             w.update()
         if f.label is not None:
-            f.label.set_message(text if state == "invalid" else "")
+            if state == "invalid":
+                f.label.set_message(text, "error")
+            elif state == "warn":
+                f.label.set_message(text, "warn")
+            else:
+                f.label.set_message("")
         if f.action is not None:
             if state == "invalid":
                 f.action.setIcon(self._icon_error)
                 f.action.setToolTip(text)
                 f.action.setVisible(not self._icon_error.isNull())
+            elif state == "warn":
+                f.action.setIcon(self._icon_warn)
+                f.action.setToolTip(text)
+                f.action.setVisible(not self._icon_warn.isNull())
             elif state == "valid":
                 f.action.setIcon(self._icon_valid)
                 f.action.setToolTip("")
@@ -445,6 +580,17 @@ class FormValidator(QObject):
             if f.state == "invalid":
                 self._focus(f)
                 return
+
+    def suspend_feedback(self) -> None:
+        """Ignore focus changes while the form is being cleared programmatically."""
+        self._suppress_touch += 1
+
+    def resume_feedback(self) -> None:
+        """Drop the ignore flag after the focus move has been delivered."""
+        QTimer.singleShot(0, self._resume_feedback)
+
+    def _resume_feedback(self) -> None:
+        self._suppress_touch = max(0, self._suppress_touch - 1)
 
     def reset(self) -> None:
         """Back to a pristine form (after Reset / a successful submit)."""

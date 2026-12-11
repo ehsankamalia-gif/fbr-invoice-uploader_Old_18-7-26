@@ -468,6 +468,7 @@ class ElidedLabel(QLabel):
 # ---- needs-attention panel -----------------------------------------------------------------------------------
 class AttentionPanel(QFrame):
     retry_requested = pyqtSignal(int)
+    edit_requested = pyqtSignal(int)
     view_pending_requested = pyqtSignal()
     view_failed_requested = pyqtSignal()
 
@@ -612,6 +613,19 @@ class AttentionPanel(QFrame):
         retry.clicked.connect(lambda _checked=False, iid=row.invoice_id: self.retry_requested.emit(iid))
         lay.addWidget(retry)
         frame.retry_button = retry
+        if failed:
+            edit = QPushButton("Edit")
+            edit.setCursor(Qt.CursorShape.PointingHandCursor)
+            edit.setAutoDefault(False)
+            edit.setFixedHeight(28)
+            edit.setToolTip(f"Correct {row.invoice_number} before uploading it again")
+            edit.setStyleSheet(
+                "QPushButton { background-color: #eef5fb; color: #1f4e79; border: 1px solid #b9d4ea; border-radius: 8px; "
+                "padding: 0 14px; font-size: 12px; font-weight: 700; } QPushButton:hover { background-color: #d6e8f7; }"
+            )
+            edit.clicked.connect(lambda _checked=False, iid=row.invoice_id: self.edit_requested.emit(iid))
+            lay.addWidget(edit)
+            frame.edit_button = edit
         return frame
 
     def row_count(self) -> int:

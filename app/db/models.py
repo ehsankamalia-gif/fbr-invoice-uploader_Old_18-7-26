@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Float, DateTime, ForeignKey, Boolean, JSON, Index, Enum, Text
+from sqlalchemy import Column, Integer, String, Float, DateTime, ForeignKey, Boolean, JSON, Index, Enum, Text, UniqueConstraint
 from sqlalchemy.orm import relationship, declarative_base
 import datetime as dt
 import enum
@@ -136,11 +136,18 @@ class Invoice(Base):
 
     fbr_invoice_number = Column(String(50), nullable=True)
     is_fiscalized = Column(Boolean, default=False)
+    # PENDING: saved, not yet accepted, safe to send.
+    # PROCESSING: a send is in flight.
+    # UNKNOWN: FBR was contacted and the result was not confirmed. Do not send again.
+    # FAILED: FBR explicitly refused the invoice. The frame stays reserved until this invoice is deleted.
+    # SYNCED: FBR accepted. The frame cannot be sold again.
     sync_status = Column(String(20), default="PENDING")
     status_updated_at = Column(DateTime, default=dt.datetime.utcnow)
     fbr_response_code = Column(String(10), nullable=True)
     fbr_response_message = Column(String(255), nullable=True)
     fbr_full_response = Column(JSON, nullable=True)
+    # One entry per submission attempt: status, time, and the message recorded then.
+    submission_log = Column(JSON, nullable=True)
     
     # Sequential processing fields
     upload_attempts = Column(Integer, default=0)
@@ -174,6 +181,12 @@ class InvoiceItem(Base):
     invoice_type = Column(String(20), nullable=True)
 
     invoice = relationship("Invoice", back_populates="items")
+
+    __table_args__ = (
+        # One invoice line per motorcycle. Deleting the invoice (an authorized
+        # release after a confirmed FBR rejection) frees the frame for another sale.
+        UniqueConstraint("motorcycle_id", name="uq_invoice_item_motorcycle"),
+    )
 
 
 class AdvanceBooking(Base):

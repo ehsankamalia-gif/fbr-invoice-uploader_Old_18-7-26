@@ -68,6 +68,7 @@ from PyQt6.QtWidgets import (
     QSplitter,
     QMenu,
     QMenuBar,
+    QStyleFactory,
 )
 
 from sqlalchemy import or_
@@ -678,6 +679,17 @@ _SB_ACCENT = "#3498db"
 _SB_ACCENT_HOVER = "#2980b9"
 _SB_DANGER = "#e8747c"
 _SB_DANGER_HOVER_BG = "#e74c3c"
+# Menu chrome, matched to the login nameplate: navy titles, a brass mark
+# for the section you are in, and a paper dropdown so the page names read
+# like a ledger rather than white type on a dark panel.
+_MENU_INK = "#1a2433"
+_MENU_PAPER = "#fbf8f2"
+_MENU_HOVER = "#f3ead6"
+_MENU_RULE = "#d9d0bf"
+_MENU_BRASS = "#c4a36a"
+_MENU_TITLE = "#f4efe6"
+_MENU_TITLE_ACTIVE = "#f8edd4"
+_MENU_ACTIVE_BG = "#243044"
 
 
 class NavigationButton(QPushButton):
@@ -1108,6 +1120,9 @@ class MainWindow(QMainWindow):
             if "tax_rate" in changed_keys and getattr(self, "_invoice_current_price", None) is None:
                 if hasattr(self, "_recalculate_invoice_totals"):
                     self._recalculate_invoice_totals()
+
+            if hasattr(self, "_refresh_invoice_pct_label") and ("pct_code" in changed_keys or not changed_keys):
+                self._refresh_invoice_pct_label()
         except Exception as e:
             logger.error(f"Invoice page sync failed: {e}", exc_info=True)
 
@@ -1663,6 +1678,88 @@ class MainWindow(QMainWindow):
         self.exit_btn.clicked.connect(self.close)
         nav_layout.addWidget(self.exit_btn)
 
+    def _ribbon_menu_bar_qss(self, font_size: int) -> str:
+        return f"""
+            QMenuBar#ribbonMenuBar {{
+                background-color: transparent;
+                border: none;
+                padding: 0px;
+                spacing: 2px;
+            }}
+            QMenuBar#ribbonMenuBar::item {{
+                background-color: transparent;
+                color: {_MENU_TITLE};
+                padding: 8px 16px;
+                margin: 0px 1px;
+                border-radius: 8px;
+                font-size: {font_size}px;
+                font-weight: 600;
+                letter-spacing: 0.8px;
+            }}
+            QMenuBar#ribbonMenuBar::item:selected, QMenuBar#ribbonMenuBar::item:pressed {{
+                background-color: rgba(196, 163, 106, 0.22);
+                color: {_MENU_TITLE_ACTIVE};
+            }}
+        """
+
+    def _ribbon_dropdown_qss(self, font_size: int) -> str:
+        return f"""
+            QMenu {{
+                background-color: {_MENU_PAPER};
+                color: {_MENU_INK};
+                border: 1px solid {_MENU_RULE};
+                border-radius: 10px;
+                padding: 6px;
+            }}
+            QMenu::item {{
+                background-color: transparent;
+                color: {_MENU_INK};
+                padding: 8px 28px 8px 14px;
+                margin: 2px 4px;
+                border-radius: 6px;
+                font-size: {font_size}px;
+                font-weight: 600;
+            }}
+            QMenu::item:selected {{
+                background-color: {_MENU_HOVER};
+                color: {_MENU_INK};
+                border-left: 3px solid {_MENU_BRASS};
+                padding-left: 11px;
+            }}
+            QMenu::item:disabled {{
+                color: #8d97a3;
+            }}
+            QMenu::separator {{
+                height: 1px;
+                background: {_MENU_RULE};
+                margin: 6px 12px;
+            }}
+        """
+
+    def _ribbon_active_qss(self, font_size: int) -> str:
+        # No text and no fill. A second copy of the title was painted over
+        # the real menu item and clipped it (SALES showed as a broken word).
+        # The menu bar already draws the name; this label is only the brass
+        # line under the section that is open.
+        return f"""
+            QLabel {{
+                background-color: transparent;
+                color: transparent;
+                padding: 0px;
+                margin: 0px;
+                font-size: {font_size}px;
+                border: none;
+                border-bottom: 3px solid {_MENU_BRASS};
+                border-radius: 0px;
+            }}
+        """
+
+    def _style_ribbon_menu(self, menu: QMenu, font_size: int) -> None:
+        fusion = QStyleFactory.create("Fusion")
+        if fusion is not None:
+            menu.setStyle(fusion)
+        menu.setStyleSheet(self._ribbon_dropdown_qss(font_size))
+
     def _build_ribbon_navigation(self, central: QWidget) -> None:
         """Excel/Office-style top ribbon - alternative to the left
         sidebar. Active when USE_TOP_RIBBON_MENU is True (flip that flag,
@@ -1727,28 +1824,7 @@ class MainWindow(QMainWindow):
         # "don't count toward minimum" hint on the layout's cross axis).
         self.ribbon_tab_row.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
         tab_font_size = int(self._ui_cfg.get("sidebar_group_font_size", 12) or 12) + 1
-        self.ribbon_tab_row.setStyleSheet(f"""
-            QMenuBar#ribbonMenuBar {{
-                background-color: transparent;
-                border: none;
-                padding: 0px;
-                spacing: 0px;
-            }}
-            QMenuBar#ribbonMenuBar::item {{
-                background-color: rgba(255, 255, 255, 0.05);
-                color: {_SB_TEXT_BRIGHT};
-                padding: 5px 14px;
-                margin: 0px;
-                border-radius: 4px;
-                font-size: {tab_font_size}px;
-                font-weight: 700;
-                letter-spacing: 0.6px;
-            }}
-            QMenuBar#ribbonMenuBar::item:selected, QMenuBar#ribbonMenuBar::item:pressed {{
-                background-color: {_SB_HOVER_BG};
-                color: {_SB_TEXT_BRIGHT};
-            }}
-        """)
+        self.ribbon_tab_row.setStyleSheet(self._ribbon_menu_bar_qss(tab_font_size))
 
         self._group_headers: Dict[str, QMenu] = {}
         menu_item_font_size = max(8, int(self._ui_cfg.get("sidebar_font_size", 15) or 15) - 2)
@@ -1759,25 +1835,7 @@ class MainWindow(QMainWindow):
 
             menu = self.ribbon_tab_row.addMenu(group_name)
             menu.setObjectName("ribbonDropdownMenu")
-            menu.setStyleSheet(f"""
-                QMenu#ribbonDropdownMenu {{
-                    background-color: {_SB_BG_BOTTOM};
-                    color: {_SB_TEXT_BRIGHT};
-                    border: 1px solid {_SB_BORDER};
-                    padding: 4px 0px;
-                }}
-                QMenu#ribbonDropdownMenu::item {{
-                    background-color: transparent;
-                    color: {_SB_TEXT_BRIGHT};
-                    padding: 7px 24px 7px 16px;
-                    border-radius: 4px;
-                    font-size: {menu_item_font_size}px;
-                }}
-                QMenu#ribbonDropdownMenu::item:selected {{
-                    background-color: {_SB_ACCENT};
-                    color: #ffffff;
-                }}
-            """)
+            self._style_ribbon_menu(menu, menu_item_font_size)
             # Selecting an item (or dismissing the menu any other way)
             # closes it, but Qt leaves the menu bar's own top-level item
             # painted as "active" until the cursor physically moves off
@@ -1921,37 +1979,14 @@ class MainWindow(QMainWindow):
         self.ribbon_hamburger_btn.setVisible(False)
         top_layout.addWidget(self.ribbon_hamburger_btn, 0, Qt.AlignmentFlag.AlignVCenter)
 
-        # Persistent "you are here" highlight - a single opaque label,
-        # manually positioned (not part of top_layout) directly OVER
-        # whichever top-level menu's group contains the current page, and
-        # stacked ABOVE the menu bar. It must be fully opaque: the native
-        # QMenuBar item underneath keeps rendering its own (muted-color)
-        # text regardless, so a translucent or text-only overlay just let
-        # that native text show through at the edges, looking like a
-        # ghostly double image. An opaque background fully masks it, with
-        # mouse events passed straight through (WA_TransparentForMouse
-        # Events) so hovering/clicking still reaches the real item
-        # beneath exactly as before. QMenuBar's own :selected/:hover QSS
-        # is purely mouse-position-driven and can't double as this, so
-        # this is tracked separately and repositioned on every
-        # _select_page via _update_ribbon_active_indicator.
+        # Persistent "you are here" mark: a brass line under the top-level
+        # menu whose group contains the current page. It draws no text.
+        # Covering the menu item with a second copy of its title clipped
+        # the name. Mouse events pass through so the real item still opens.
         self.ribbon_active_label = QLabel("", top_strip)
         self.ribbon_active_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self.ribbon_active_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.ribbon_active_label.setStyleSheet(f"""
-            QLabel {{
-                background-color: {_SB_ACCENT_HOVER};
-                color: {_SB_TEXT_BRIGHT};
-                padding: 5px 14px;
-                font-size: {tab_font_size}px;
-                font-weight: 700;
-                letter-spacing: 0.6px;
-                border: none;
-                border-bottom: 2px solid {_SB_ACCENT};
-                border-top-left-radius: 4px;
-                border-top-right-radius: 4px;
-            }}
-        """)
+        self.ribbon_active_label.setStyleSheet(self._ribbon_active_qss(tab_font_size))
         self.ribbon_active_label.setVisible(False)
 
         root_layout.addWidget(top_strip)
@@ -1969,13 +2004,10 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(0, lambda: self.exit_btn.setFixedSize(30, 30))
 
     def _update_ribbon_active_indicator(self, key: str) -> None:
-        """Moves the persistent active-menu highlight (see
-        _build_ribbon_navigation) to sit directly over whichever
-        top-level menu's group contains `key`, fully covering that
-        item's native text so only this label's brighter text shows.
-        Harmless no-op if the menu bar hasn't been laid out yet (e.g.
-        the very first call during __init__, before the window is
-        shown) - the next real navigation or resize corrects it."""
+        """Places the brass underline under the top-level menu that
+        contains `key`. The label stays empty so the menu bar's own
+        title remains the only text. Harmless no-op if the menu bar
+        hasn't been laid out yet."""
         for group_name, keys in self.menu_groups.items():
             if key not in keys:
                 continue
@@ -1987,18 +2019,12 @@ class MainWindow(QMainWindow):
                 self.ribbon_active_label.setVisible(False)
                 return
             top_left = self.ribbon_tab_row.mapTo(self.ribbon_tab_row.parentWidget(), rect.topLeft())
-            # Size the label to its OWN sizeHint (never narrower than the
-            # real item's rect) rather than forcing it into exactly
-            # rect.width() - QLabel doesn't elide/compress text that
-            # doesn't fit, it just clips it, and even small font-metric
-            # differences between this label and the native QMenuBar
-            # item's own text measurement were enough to clip "PORTAL".
-            # Centering any extra width on the original rect keeps it
-            # visually aligned with the real item underneath.
-            self.ribbon_active_label.setText(group_name)
-            hint_width = max(rect.width(), self.ribbon_active_label.sizeHint().width())
-            box_x = top_left.x() - (hint_width - rect.width()) // 2
-            self.ribbon_active_label.setGeometry(box_x, top_left.y(), hint_width, rect.height())
+            inset = 8
+            width = max(12, rect.width() - inset * 2)
+            self.ribbon_active_label.setText("")
+            self.ribbon_active_label.setGeometry(
+                top_left.x() + inset, top_left.y(), width, rect.height()
+            )
             self.ribbon_active_label.setVisible(True)
             self.ribbon_active_label.raise_()
             return
@@ -2009,13 +2035,15 @@ class MainWindow(QMainWindow):
         every utility action the tab/action rows normally expose, in one
         dropdown, built fresh each click from the same permission-filtered
         data (_visible_pages_in_group) so it can never disagree with them."""
-        from PyQt6.QtWidgets import QMenu
         menu = QMenu(self)
+        menu_font = max(8, int(self._ui_cfg.get("sidebar_font_size", 15) or 15) - 2)
+        self._style_ribbon_menu(menu, menu_font)
         for group_name in self.menu_groups:
             items = self._visible_pages_in_group(group_name)
             if not items:
                 continue
             submenu = menu.addMenu(group_name)
+            self._style_ribbon_menu(submenu, menu_font)
             for key, icon, title in items:
                 action = submenu.addAction(f"{icon}  {title}")
                 action.triggered.connect(lambda checked=False, k=key: self._select_page(k))
@@ -2183,28 +2211,13 @@ class MainWindow(QMainWindow):
         # per QMenuBar entry), which have no set_font_size of their own -
         # the menu bar's item font size lives in the QMenuBar's own QSS.
         if hasattr(self, "ribbon_tab_row"):
-            self.ribbon_tab_row.setStyleSheet(f"""
-                QMenuBar#ribbonMenuBar {{
-                    background-color: transparent;
-                    border: none;
-                    padding: 0px;
-                    spacing: 0px;
-                }}
-                QMenuBar#ribbonMenuBar::item {{
-                    background-color: rgba(255, 255, 255, 0.05);
-                    color: {_SB_TEXT_BRIGHT};
-                    padding: 5px 14px;
-                    margin: 0px;
-                    border-radius: 4px;
-                    font-size: {sidebar_group_font_size + 1}px;
-                    font-weight: 700;
-                    letter-spacing: 0.6px;
-                }}
-                QMenuBar#ribbonMenuBar::item:selected, QMenuBar#ribbonMenuBar::item:pressed {{
-                    background-color: {_SB_HOVER_BG};
-                    color: {_SB_TEXT_BRIGHT};
-                }}
-            """)
+            tab_font_size = sidebar_group_font_size + 1
+            self.ribbon_tab_row.setStyleSheet(self._ribbon_menu_bar_qss(tab_font_size))
+            if hasattr(self, "ribbon_active_label"):
+                self.ribbon_active_label.setStyleSheet(self._ribbon_active_qss(tab_font_size))
+            for header in getattr(self, "_group_headers", {}).values():
+                if isinstance(header, QMenu):
+                    self._style_ribbon_menu(header, max(8, sidebar_font_size - 2))
 
         for btn in getattr(self, "_nav_buttons", {}).values():
             if hasattr(btn, "set_font_sizes"):
@@ -2454,6 +2467,7 @@ class MainWindow(QMainWindow):
         self.dash_attention = dashboard_widgets.AttentionPanel()
         self.dash_attention.setMinimumWidth(400)
         self.dash_attention.retry_requested.connect(self._retry_invoice_upload)
+        self.dash_attention.edit_requested.connect(self._edit_failed_invoice)
         self.dash_attention.view_pending_requested.connect(lambda: self._show_submitted_invoices("pending"))
         self.dash_attention.view_failed_requested.connect(self._open_failed_invoices_dialog)
         middle.addWidget(self.dash_trend_card, 3)
@@ -3401,10 +3415,18 @@ class MainWindow(QMainWindow):
             return box
 
         self.sales_search_input = QLineEdit()
-        self.sales_search_input.setPlaceholderText("Invoice, Buyer, Chassis...")
-        self.sales_search_input.setFixedWidth(220)
-        self.sales_search_input.textChanged.connect(self._on_sales_filters_changed)
-        filter_row.addLayout(_labeled("Search Keywords", self.sales_search_input))
+        self.sales_search_input.setPlaceholderText("Invoice, FBR no., buyer, chassis, engine")
+        self.sales_search_input.setClearButtonEnabled(True)
+        self.sales_search_input.setMinimumWidth(320)
+        self.sales_search_input.setToolTip(
+            "Finds an invoice by its number, FBR invoice number, buyer name, chassis, or engine."
+        )
+        self._sales_search_timer = QTimer(self)
+        self._sales_search_timer.setSingleShot(True)
+        self._sales_search_timer.setInterval(250)
+        self._sales_search_timer.timeout.connect(self._on_sales_filters_changed)
+        self.sales_search_input.textChanged.connect(self._sales_search_timer.start)
+        filter_row.addLayout(_labeled("Search Keywords", self.sales_search_input), 2)
 
         self.sales_status_combo = QComboBox()
         self.sales_status_combo.addItems(["All Statuses", "Synced", "Pending", "Failed"])
@@ -3735,6 +3757,17 @@ class MainWindow(QMainWindow):
             # Not yet fiscalized (Pending or Failed) - offer a manual retry so a
             # FAILED invoice isn't stuck forever (the background upload queue
             # only ever picks up PENDING invoices).
+            if invoice.sync_status == "FAILED":
+                edit_btn = QPushButton("✎ Edit before Retry")
+                edit_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+                edit_btn.setStyleSheet(
+                    "QPushButton { background-color: #1f4e79; color: white; border: none; "
+                    "border-radius: 8px; font-weight: bold; padding: 10px 20px; }"
+                    "QPushButton:hover { background-color: #163a5a; }"
+                )
+                edit_btn.clicked.connect(lambda: self._edit_failed_invoice(invoice.id, dialog))
+                action_layout.addWidget(edit_btn)
+
             if not invoice.fbr_invoice_number:
                 retry_btn = QPushButton("🔄 Retry FBR Upload")
                 retry_btn.setObjectName("resetButton")
@@ -3861,14 +3894,66 @@ class MainWindow(QMainWindow):
         finally:
             db.close()
 
+    def _edit_failed_invoice(self, invoice_id: int, dialog: QDialog | None = None) -> bool:
+        """Open the failed invoice, save corrections on that same record, then optionally retry it."""
+        from app.qt_ui.failed_invoice_edit_dialog import FailedInvoiceEditDialog
+
+        db = SessionLocal()
+        try:
+            details = invoice_service.failed_invoice_editor_data(db, invoice_id)
+        except ValueError as exc:
+            self._show_error("Cannot Edit", str(exc))
+            return False
+        finally:
+            db.close()
+
+        editor = FailedInvoiceEditDialog(details, self)
+        if editor.exec() != QDialog.DialogCode.Accepted:
+            return False
+
+        db = SessionLocal()
+        try:
+            invoice_service.update_failed_invoice(db, invoice_id, editor.changes())
+        except ValueError as exc:
+            self._show_error("Cannot Save", str(exc))
+            return False
+        except Exception as exc:
+            logger.error("Error saving failed invoice %s: %s", invoice_id, exc, exc_info=True)
+            self._show_error("Cannot Save", "The invoice could not be saved.")
+            return False
+        finally:
+            db.close()
+
+        if editor.retry_after_save:
+            self._retry_invoice_upload(invoice_id, dialog)
+            return True
+
+        self._show_success(
+            "Invoice Updated",
+            "The corrections were saved on this invoice. Retry it when you are ready to upload.",
+        )
+        if dialog is not None:
+            dialog.accept()
+        self._refresh_dashboard()
+        self._update_invoice_upload_status()
+        return True
+
     def _retry_invoice_upload(self, invoice_id: int, dialog: QDialog | None = None) -> None:
         """Manually re-queues a Pending/Failed invoice for FBR upload.
 
-        Wires up SequentialUploadService.queue_invoice_for_upload(), which
-        already existed but was never called from anywhere - a FAILED invoice
-        (e.g. from an FBR echo-glitch) had no way back into the upload queue,
-        since the background service only ever picks up PENDING invoices.
+        An UNKNOWN invoice is not sent again. The FBR client has no status
+        lookup, so the operator has to say what the FBR portal shows first.
         """
+        db = SessionLocal()
+        try:
+            invoice = db.query(Invoice).filter(Invoice.id == invoice_id).first()
+            status = invoice.sync_status if invoice else None
+            number = invoice.invoice_number if invoice else ""
+        finally:
+            db.close()
+        if status == "UNKNOWN":
+            self._reconcile_unknown_invoice(invoice_id, number, dialog)
+            return
         try:
             from app.services.sync_service import sync_service
             sync_service.queue_invoice_for_upload(invoice_id)
@@ -3886,6 +3971,50 @@ class MainWindow(QMainWindow):
                 dialog.accept()
             self._refresh_dashboard()
             self._update_invoice_upload_status()
+
+    def _reconcile_unknown_invoice(self, invoice_id: int, invoice_number: str, dialog: QDialog | None = None) -> None:
+        """Ask what the FBR portal shows, then update this same invoice."""
+        reply = QMessageBox.question(
+            self,
+            "Reconcile with FBR",
+            f"FBR did not confirm invoice {invoice_number}.\n\n"
+            "Does the FBR portal already show this invoice as accepted?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No | QMessageBox.StandardButton.Cancel,
+        )
+        if reply == QMessageBox.StandardButton.Cancel:
+            return
+        accepted = reply == QMessageBox.StandardButton.Yes
+        fbr_number = None
+        if accepted:
+            fbr_number, ok = QInputDialog.getText(
+                self, "FBR Invoice Number", "Enter the FBR invoice number shown on the portal:"
+            )
+            if not ok:
+                return
+        db = SessionLocal()
+        try:
+            invoice_service.reconcile_unknown_submission(db, invoice_id, accepted, fbr_number)
+            if not accepted:
+                from app.services.sync_service import sync_service
+                sync_service.queue_invoice_for_upload(invoice_id)
+                sync_service.trigger_sync_now()
+        except Exception as e:
+            logger.error(f"Error reconciling invoice {invoice_id}: {e}", exc_info=True)
+            self._show_error("Reconcile Error", str(e))
+            return
+        finally:
+            db.close()
+        if accepted:
+            self._show_success("Reconciled", f"Invoice {invoice_number} is marked accepted. The frame stays sold.")
+        else:
+            self._show_success(
+                "Reconciled",
+                f"Invoice {invoice_number} was not on the FBR portal. This same invoice has been queued again.",
+            )
+        if dialog is not None:
+            dialog.accept()
+        self._refresh_dashboard()
+        self._update_invoice_upload_status()
 
     def _retry_all_failed_invoices(self) -> None:
         """Bulk version of _retry_invoice_upload for the Dashboard's FAILED SYNC card:
@@ -4123,6 +4252,18 @@ class MainWindow(QMainWindow):
                 # view's retry/delete buttons, this list must stay open so
                 # the user can work through multiple failed invoices in one
                 # sitting; refresh_rows() re-queries afterward instead.
+                row_edit_btn = QPushButton("✎ Edit")
+                row_edit_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+                row_edit_btn.setStyleSheet(
+                    "QPushButton { background-color: #1f4e79; color: white; border: none; "
+                    "border-radius: 6px; font-weight: bold; padding: 6px 16px; }"
+                    "QPushButton:hover { background-color: #163a5a; }"
+                )
+                row_edit_btn.clicked.connect(
+                    lambda checked=False, iid=inv_id: (self._edit_failed_invoice(iid), refresh_rows())
+                )
+                btn_row.addWidget(row_edit_btn)
+
                 row_retry_btn.clicked.connect(
                     lambda checked=False, iid=inv_id: (self._retry_invoice_upload(iid), refresh_rows())
                 )
@@ -4377,15 +4518,17 @@ class MainWindow(QMainWindow):
         group1_layout.addWidget(QLabel("NTN (Optional)"), 3, 2)
         self.invoice_buyer_ntn_input = QLineEdit()
 
+        self.invoice_buyer_ntn_input.setPlaceholderText("1234567-8")
+
         def format_invoice_ntn_input():
             text = self.invoice_buyer_ntn_input.text()
-            filtered = "".join(c for c in text if c.isdigit() or c == "-")
-            # 9 chars matches the real constraint fbr_client.py already
-            # enforces server-side (truncates BuyerNTN to 9 chars before
-            # sending) - surfaced here at entry time instead of silently
-            # truncated later.
-            if len(filtered) > 9:
-                filtered = filtered[:9]
+            stripped = text.strip()
+            # A dash stands in for "no NTN" and must stay in the field.
+            if stripped == "" or set(stripped) <= {"-"}:
+                filtered = "-" if "-" in stripped else ""
+            else:
+                digits = "".join(c for c in text if c.isdigit())[:8]
+                filtered = digits if len(digits) <= 7 else digits[:7] + "-" + digits[7]
             if filtered != text:
                 # Blocked (not left open like phone's formatter): NTN has a
                 # second textChanged consumer below (_on_invoice_ntn_changed,
@@ -4640,8 +4783,21 @@ class MainWindow(QMainWindow):
         group3_layout.addWidget(QLabel("Total Price (Incl. Tax)"), 2, 2)
         self.invoice_total_spin = QDoubleSpinBox()
         self.invoice_total_spin.setRange(0, 99999999)
+        self.invoice_total_spin.setReadOnly(True)
+        self.invoice_total_spin.setButtonSymbols(QDoubleSpinBox.ButtonSymbols.NoButtons)
+        self.invoice_total_spin.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.invoice_total_spin.setStyleSheet(invoice_style.TOTAL_SPIN_QSS)
+        self.invoice_total_spin.setToolTip("Amount + sales tax + further tax. Further tax is kept on this invoice and is not sent to FBR.")
         group3_layout.addWidget(self.invoice_total_spin, 2, 3)
+
+        self.invoice_bill_formula_label = QLabel("Bill sent to FBR = Amount + Sales tax. Further tax stays on this invoice.")
+        self.invoice_bill_formula_label.setStyleSheet("color: #5c6b7a; font-size: 12px;")
+        group3_layout.addWidget(self.invoice_bill_formula_label, 3, 0, 1, 2)
+
+        self.invoice_pct_label = QLabel("")
+        self.invoice_pct_label.setWordWrap(True)
+        group3_layout.addWidget(self.invoice_pct_label, 3, 2, 1, 2)
+        self._refresh_invoice_pct_label()
 
         container_layout.addWidget(self.invoice_pricing_group)
 
@@ -4654,6 +4810,8 @@ class MainWindow(QMainWindow):
                 group3_layout: (28, 26, 28, 24),
             },
         )
+        self.invoice_bill_formula_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        self.invoice_pct_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
 
         # Bottom Button Bar
         button_bar = QWidget(page)
@@ -4769,6 +4927,7 @@ class MainWindow(QMainWindow):
         self._upload_status_timer.setInterval(5000)  # Refresh every 5 seconds
         self._upload_status_timer.timeout.connect(self._update_invoice_upload_status)
         self._upload_status_timer.start()
+        self._upload_queue_snapshot = None
         
         # Initial status update
         self._update_invoice_upload_status()
@@ -4876,15 +5035,22 @@ class MainWindow(QMainWindow):
         _v = self._invoice_validation
         _req = form_validation.required
         _v.add_line_edit(self.invoice_buyer_cnic_input, "CNIC", form_validation.cnic_rule)
-        _v.add_line_edit(self.invoice_buyer_name_input, "Buyer Name", _req("Buyer name is required."))
-        _v.add_line_edit(self.invoice_buyer_father_input, "Father Name", _req("Father name is required."))
+        _v.add_line_edit(self.invoice_buyer_ntn_input, "NTN", form_validation.ntn_rule, form_validation.ntn_note)
+        _v.add_line_edit(self.invoice_buyer_name_input, "Buyer Name", form_validation.person_name_rule("Buyer name"))
+        _v.add_line_edit(self.invoice_buyer_father_input, "Father Name", form_validation.person_name_rule("Father name"))
         _v.add_line_edit(self.invoice_buyer_phone_input, "Cell (Phone)", form_validation.phone_rule)
-        _v.add_line_edit(self.invoice_buyer_address_input, "Address", _req("Address is required."))
+        _v.add_line_edit(self.invoice_buyer_address_input, "Address", form_validation.address_rule)
         _v.add_combo(self.invoice_model_combo, "Model", _req("Model is required."))
         _v.add_combo(self.invoice_color_combo, "Color", _req("Color is required."))
-        _v.add_line_edit(self.invoice_chassis_input, "Chassis Number", _req("Chassis number is required."))
-        _v.add_line_edit(self.invoice_engine_input, "Engine Number", _req("Engine number is required."))
+        _v.add_line_edit(self.invoice_chassis_input, "Chassis Number", form_validation.machine_number_rule("Chassis number"))
+        _v.add_line_edit(self.invoice_engine_input, "Engine Number", form_validation.machine_number_rule("Engine number"))
+        _v.add_line_edit(
+            self.invoice_ref_usin_input, "Reference USIN",
+            lambda text: form_validation.reference_usin_rule(self.invoice_type_combo.currentText(), text),
+        )
         _v.add_spin(self.invoice_amount_spin, "Amount (Excl. Tax)", form_validation.amount_rule)
+        self.invoice_type_combo.currentTextChanged.connect(self._on_invoice_type_changed)
+        self.invoice_ref_usin_input.textChanged.connect(self._check_invoice_form_completeness)
         _v.changed.connect(self._update_invoice_submit_tooltip)
         self._update_invoice_submit_tooltip()
 
@@ -4896,38 +5062,34 @@ class MainWindow(QMainWindow):
         if validation is not None and hasattr(self, "invoice_submit_btn"):
             self.invoice_submit_btn.setToolTip(validation.summary_tooltip())
 
-    def _show_inline_validation(self, errors: list) -> bool:
-        """Show a failed submit's errors on the form itself: red fields, a summary
-        banner, and the first problem scrolled to and focused. Returns True if
-        EVERY error could be attached to a field (so no pop-up is needed); an error
-        that isn't tied to a field (e.g. the invoice number) returns False and the
-        caller falls back to the dialog, exactly as before."""
+    def _show_inline_validation(self, errors: list) -> list:
+        """Paint field errors on the form. Each item is (widget, message), or a
+        bare message when it has no field (the invoice number, the PCT code).
+        Returns the messages that still need the dialog."""
         validation = getattr(self, "_invoice_validation", None)
-        if validation is None:
-            return False
-        targets = (
-            ("CNIC", self.invoice_buyer_cnic_input),
-            ("Buyer name", self.invoice_buyer_name_input),
-            ("Cell", self.invoice_buyer_phone_input),
-            ("Model", self.invoice_model_combo),
-            ("Color", self.invoice_color_combo),
-            ("Chassis number", self.invoice_chassis_input),
-            ("Duplicate Chassis", self.invoice_chassis_input),
-            ("Engine number", self.invoice_engine_input),
-            ("Duplicate Engine", self.invoice_engine_input),
-            ("Amount", self.invoice_amount_spin),
-        )
-        mapped = []
-        for err in errors:
-            widget = next((w for prefix, w in targets if err.startswith(prefix)), None)
+        unmapped: list[str] = []
+        mapped: list[tuple] = []
+        for item in errors:
+            if isinstance(item, tuple):
+                widget, err = item
+            else:
+                widget, err = None, item
             if widget is None:
-                return False
-            mapped.append((widget, err))
-        validation.reveal_all(focus_first=False)
-        for widget, err in mapped:
-            validation.show_error(widget, err)
-        validation.focus_first_invalid()
-        return True
+                unmapped.append(err)
+            else:
+                mapped.append((widget, err))
+        if validation is None:
+            return [err if isinstance(err, str) else err[1] for err in errors]
+        if mapped:
+            validation.reveal_all(focus_first=False)
+            for widget, err in mapped:
+                if widget is getattr(self, "invoice_ref_usin_input", None):
+                    toggle = getattr(self, "invoice_fbr_advanced_toggle", None)
+                    if toggle is not None:
+                        toggle.setChecked(True)
+                validation.show_error(widget, err)
+            validation.focus_first_invalid()
+        return unmapped
 
     def _create_settings_page(self) -> QWidget:
         """Dashboard-style settings page with category launchers."""
@@ -8207,10 +8369,36 @@ class MainWindow(QMainWindow):
             self.invoice_stock_hint_label.setText("⚠ Out of stock")
             self.invoice_stock_hint_label.setStyleSheet("color: #e67e22; font-size: 11px;")
 
+    def _refresh_invoice_pct_label(self) -> None:
+        """Shows the PCT code this form will send, which comes from FBR settings."""
+        if not hasattr(self, "invoice_pct_label"):
+            return
+        try:
+            raw = str(settings_service.get_active_settings().get("pct_code") or "").strip()
+        except Exception:
+            raw = ""
+        digits = "".join(ch for ch in raw if ch.isdigit())
+        if len(digits) == 8:
+            self.invoice_pct_label.setText(f"PCT code sent to FBR: {raw}")
+            self.invoice_pct_label.setStyleSheet("color: #5c6b7a; font-size: 12px;")
+        else:
+            self.invoice_pct_label.setText(
+                "PCT code in FBR settings is missing or not 8 digits. Fix it in Settings before submitting."
+            )
+            self.invoice_pct_label.setStyleSheet("color: #c0392b; font-size: 12px; font-weight: 600;")
+
+    def _invoice_pct_digits(self) -> str:
+        try:
+            raw = str(settings_service.get_active_settings().get("pct_code") or "")
+        except Exception:
+            raw = ""
+        return "".join(ch for ch in raw if ch.isdigit())
+
     def _recalculate_invoice_totals(self) -> None:
         try:
-            qty = float(self.invoice_quantity_spin.value())
-            amount_excl = float(self.invoice_amount_spin.value())
+            from app.services.money import money
+            qty = money(self.invoice_quantity_spin.value())
+            amount_excl = money(self.invoice_amount_spin.value())
             focused = self.focusWidget()
             
             tax_charged = 0.0
@@ -8218,28 +8406,28 @@ class MainWindow(QMainWindow):
             
             # Use current price if available, but respect manual overrides if focused
             if self._invoice_current_price:
-                tax_per_unit = float(getattr(self._invoice_current_price, "tax_amount", 0) or 0)
-                further_per_unit = float(getattr(self._invoice_current_price, "levy_amount", 0) or 0)
+                tax_per_unit = money(getattr(self._invoice_current_price, "tax_amount", 0) or 0)
+                further_per_unit = money(getattr(self._invoice_current_price, "levy_amount", 0) or 0)
                 
                 # Fallback: If levy is 0 in DB, calculate 3% further tax
                 if further_per_unit == 0 and amount_excl > 0:
-                    further_per_unit = (amount_excl * 3.0) / 100.0
+                    further_per_unit = money(amount_excl * money("0.03"))
                     logger.debug(f"Applied 3% fallback further tax: {further_per_unit}")
 
-                tax_charged = tax_per_unit * qty
-                total_further_tax = further_per_unit * qty
+                tax_charged = money(tax_per_unit * qty)
+                total_further_tax = money(further_per_unit * qty)
             else:
                 settings = settings_service.get_active_settings()
-                tax_rate = float(settings.get("tax_rate", 18.0))
-                sale_value = amount_excl * qty
-                tax_charged = (sale_value * tax_rate) / 100.0
+                tax_rate = money(settings.get("tax_rate", 18.0))
+                sale_value = money(amount_excl * qty)
+                tax_charged = money(sale_value * tax_rate / money(100))
                 
                 # Default further tax logic for manual entry or missing price records
                 # If no price record exists, default to 3% further tax if the field is currently 0.
                 # Otherwise, preserve the user's manual entry.
-                current_val = float(self.invoice_further_tax_spin.value())
+                current_val = money(self.invoice_further_tax_spin.value())
                 if current_val == 0 and sale_value > 0:
-                    total_further_tax = round((sale_value * 3.0) / 100.0, 2)
+                    total_further_tax = money(sale_value * money("0.03"))
                 else:
                     total_further_tax = current_val
 
@@ -8249,13 +8437,16 @@ class MainWindow(QMainWindow):
             sender = self.sender()
             
             if focused is self.invoice_tax_spin or sender is self.invoice_tax_spin:
-                tax_charged = float(self.invoice_tax_spin.value())
+                tax_charged = money(self.invoice_tax_spin.value())
             
             if focused is self.invoice_further_tax_spin or sender is self.invoice_further_tax_spin:
-                total_further_tax = float(self.invoice_further_tax_spin.value())
+                total_further_tax = money(self.invoice_further_tax_spin.value())
 
-            sale_value_total = amount_excl * qty
-            total_amount = sale_value_total + tax_charged + total_further_tax
+            sale_value_total = money(amount_excl * qty)
+            total_amount = money(sale_value_total + tax_charged + total_further_tax)
+            tax_charged = float(tax_charged)
+            total_further_tax = float(total_further_tax)
+            total_amount = float(total_amount)
             
             # Update UI components safely - only update if the value changed and it's not the sender
             if sender is not self.invoice_tax_spin:
@@ -8862,55 +9053,50 @@ class MainWindow(QMainWindow):
         finally:
             db.close()
 
+    def _on_invoice_type_changed(self, _text: str = "") -> None:
+        """A debit or credit note needs a reference USIN. Open that field and
+        re-check the form, because the requirement depends on the type."""
+        if form_validation.ref_usin_required(self.invoice_type_combo.currentText()):
+            if not self.invoice_ref_usin_input.text().strip():
+                self.invoice_fbr_advanced_toggle.setChecked(True)
+        if hasattr(self, "_invoice_validation"):
+            self._invoice_validation.refresh(force=True)
+        self._check_invoice_form_completeness()
+
+    def _invoice_entry_errors(self) -> list:
+        """Field problems that block Submit. Each item is (widget, message).
+        NTN is not here: a blank or incomplete NTN is omitted, not rejected.
+        Database checks (duplicate chassis / engine) are added by the submit path."""
+        fv = form_validation
+        checks = [
+            (self.invoice_buyer_cnic_input, fv.cnic_rule(self.invoice_buyer_cnic_input.text())),
+            (self.invoice_buyer_name_input, fv.person_name_rule("Buyer name")(self.invoice_buyer_name_input.text())),
+            (self.invoice_buyer_father_input, fv.person_name_rule("Father name")(self.invoice_buyer_father_input.text())),
+            (self.invoice_buyer_phone_input, fv.phone_rule(self.invoice_buyer_phone_input.text())),
+            (self.invoice_buyer_address_input, fv.address_rule(self.invoice_buyer_address_input.text())),
+            (self.invoice_model_combo, fv.required("Model is required.")(self.invoice_model_combo.currentText())),
+            (self.invoice_color_combo, fv.required("Color is required.")(self.invoice_color_combo.currentText())),
+            (self.invoice_chassis_input, fv.machine_number_rule("Chassis number")(self.invoice_chassis_input.text())),
+            (self.invoice_engine_input, fv.machine_number_rule("Engine number")(self.invoice_engine_input.text())),
+            (self.invoice_amount_spin, fv.amount_rule(self.invoice_amount_spin.value())),
+        ]
+        if hasattr(self, "invoice_ref_usin_input"):
+            ref_msg = fv.reference_usin_rule(
+                self.invoice_type_combo.currentText(), self.invoice_ref_usin_input.text()
+            )
+            checks.append((self.invoice_ref_usin_input, ref_msg))
+        if len(self._invoice_pct_digits()) != 8:
+            checks.append((None, "PCT code in FBR settings must be exactly 8 digits (for example 8711.2010)."))
+        return [(widget, msg) for widget, msg in checks if msg]
+
     def _check_invoice_form_completeness(self) -> None:
-        """Checks if all required fields are filled to enable the submit
-        button, and (see invoice_validation_hint_label's own comment at
-        its construction site for why it's a separate label) explains
-        what's still missing/invalid there while it's disabled."""
-        # Required fields (NTN is intentionally excluded)
-        cnic = self.invoice_buyer_cnic_input.text().strip()
-        name = self.invoice_buyer_name_input.text().strip()
-        father = self.invoice_buyer_father_input.text().strip()
-        phone = self.invoice_buyer_phone_input.text().strip()
-        address = self.invoice_buyer_address_input.text().strip()
-        chassis = self.invoice_chassis_input.text().strip()
-        engine = self.invoice_engine_input.text().strip()
-        model = self.invoice_model_combo.currentText().strip()
-        color = self.invoice_color_combo.currentText().strip()
-
-        # Simple completeness check
-        is_complete = all([cnic, name, father, phone, address, chassis, engine, model, color])
-
-        # Additional format checks for activation
-        is_valid_cnic = bool(re.match(r"^\d{5}-\d{7}-\d$", cnic))
-        is_valid_phone = bool(re.match(r"^03\d{9}$", phone))
-
-        self.invoice_submit_btn.setEnabled(is_complete and is_valid_cnic and is_valid_phone)
+        """Enables Submit only when the same field rules the submit path uses
+        are already satisfied. Duplicate chassis/engine are checked at submit,
+        because they need a database read."""
+        missing = [msg for _widget, msg in self._invoice_entry_errors()]
+        self.invoice_submit_btn.setEnabled(not missing)
 
         if hasattr(self, "invoice_validation_hint_label"):
-            missing: list[str] = []
-            if not cnic:
-                missing.append("CNIC")
-            elif not is_valid_cnic:
-                missing.append("CNIC format")
-            if not name:
-                missing.append("Buyer Name")
-            if not father:
-                missing.append("Father Name")
-            if not phone:
-                missing.append("Cell")
-            elif not is_valid_phone:
-                missing.append("Cell format")
-            if not address:
-                missing.append("Address")
-            if not model:
-                missing.append("Model")
-            if not color:
-                missing.append("Color")
-            if not chassis:
-                missing.append("Chassis Number")
-            if not engine:
-                missing.append("Engine Number")
             self.invoice_validation_hint_label.setText(
                 f"Missing/invalid: {', '.join(missing)}" if missing else ""
             )
@@ -8933,59 +9119,30 @@ class MainWindow(QMainWindow):
         _check_stuck_chassis_recovery, an interactive dialog with its own
         recovery actions - that has to show and return on its own, it can't
         be folded into the single collected-errors message."""
-        errors: list[str] = []
+        errors: list = []
 
         inv_num = self.invoice_number_input.text().strip()
         if not inv_num or inv_num == "ERROR":
-            errors.append("Invoice number is not valid.")
+            errors.append((None, "Invoice number is not valid."))
 
-        buyer_cnic = self.invoice_buyer_cnic_input.text().strip()
-        if not buyer_cnic:
-            errors.append("CNIC is required.")
-        elif not re.match(r"^\d{5}-\d{7}-\d$", buyer_cnic):
-            errors.append("CNIC format must be 12345-1234567-1.")
-
-        buyer_name = self.invoice_buyer_name_input.text().strip()
-        if not buyer_name:
-            errors.append("Buyer name is required.")
-
-        phone = self.invoice_buyer_phone_input.text().strip()
-        if not phone:
-            errors.append("Cell number is required.")
-        elif not re.match(r"^03\d{9}$", phone):
-            errors.append("Cell must be 03XXXXXXXXX.")
-
-        model_name = self.invoice_model_combo.currentText().strip()
-        if not model_name:
-            errors.append("Model is required.")
-
-        color = self.invoice_color_combo.currentText().strip()
-        if not color:
-            errors.append("Color is required.")
+        errors.extend(self._invoice_entry_errors())
 
         chassis = self.invoice_chassis_input.text().strip()
         out_of_stock_note = None
-        if not chassis:
-            errors.append("Chassis number is required.")
-        else:
+        chassis_problem = form_validation.machine_number_rule("Chassis number")(chassis)
+        if chassis and chassis_problem is None:
             chassis_upper = chassis.strip().upper()
             db_check = SessionLocal()
             try:
-                if invoice_service.is_chassis_uploaded_to_fbr(db_check, chassis_upper):
-                    from app.db.models import Invoice, InvoiceItem, Motorcycle
-                    inv = (
-                        db_check.query(Invoice)
-                        .join(InvoiceItem)
-                        .join(Motorcycle, InvoiceItem.motorcycle_id == Motorcycle.id)
-                        .filter(Motorcycle.chassis_number == chassis_upper, Invoice.is_fiscalized == True)
-                        .order_by(Invoice.datetime.desc())
-                        .first()
-                    )
-                    fbr_id = inv.fbr_invoice_number if inv else None
-                    detail = f" (FBR Invoice: {fbr_id})" if fbr_id else ""
-                    errors.append(
-                        f"Duplicate Chassis: {chassis_upper} has already been uploaded to FBR.{detail}"
-                    )
+                held = invoice_service.blocking_invoice_for_chassis(db_check, chassis_upper)
+                if held is not None:
+                    detail = f" (FBR Invoice: {held.fbr_invoice_number})" if held.fbr_invoice_number else ""
+                    errors.append((
+                        self.invoice_chassis_input,
+                        f"Duplicate Chassis: {chassis_upper} is already on invoice "
+                        f"{held.invoice_number} ({held.sync_status}).{detail} "
+                        "Retry that invoice. Do not create another one.",
+                    ))
                 else:
                     from app.db.models import Motorcycle
                     bike = db_check.query(Motorcycle).filter(Motorcycle.chassis_number == chassis_upper).first()
@@ -9002,9 +9159,9 @@ class MainWindow(QMainWindow):
                 return False
 
         engine = self.invoice_engine_input.text().strip()
-        if not engine:
-            errors.append("Engine number is required.")
-        else:
+        engine_problem = form_validation.machine_number_rule("Engine number")(engine)
+        if engine and engine_problem is None:
+            from app.db.models import Motorcycle
             engine_upper = engine.upper()
             # Read fresh rather than reusing `chassis_upper` from the block
             # above - that name only exists inside this function's `else`
@@ -9022,21 +9179,20 @@ class MainWindow(QMainWindow):
                     Motorcycle.chassis_number != chassis_for_engine_check,
                 ).first()
                 if dup_engine:
-                    errors.append(
+                    errors.append((
+                        self.invoice_engine_input,
                         f"Duplicate Engine Number: {engine_upper} is already registered "
-                        f"to chassis {dup_engine.chassis_number} (status: {dup_engine.status})."
-                    )
+                        f"to chassis {dup_engine.chassis_number} (status: {dup_engine.status}).",
+                    ))
             finally:
                 db_check_engine.close()
 
-        if self.invoice_amount_spin.value() <= 0:
-            errors.append("Amount (Excl. Tax) must be greater than zero.")
-
         if errors:
-            # Shown inline on the form (red fields + summary banner, first problem
-            # focused); the pop-up is only the fallback for an error with no field.
-            if not self._show_inline_validation(errors):
-                self._show_error("Validation Errors", "\n".join(f"• {e}" for e in errors))
+            # Field problems are painted on the form. Anything with no field
+            # (invoice number, PCT code) still uses the dialog.
+            leftover = self._show_inline_validation(errors)
+            if leftover:
+                self._show_error("Validation Errors", "\n".join(f"• {e}" for e in leftover))
             return False
 
         # Only reached once every blocking check above has passed - same
@@ -9170,6 +9326,15 @@ class MainWindow(QMainWindow):
             processing = queue_status.get("processing", 0)
             current = queue_status.get("current")
             failed = queue_status.get("failed", 0)
+            synced = queue_status.get("synced", 0)
+            # A retried invoice is uploaded by the background queue, not by the
+            # form's submit handler, so the header cards have to follow this poll.
+            snapshot = (pending, processing, failed, synced)
+            if snapshot != self._upload_queue_snapshot:
+                self._upload_queue_snapshot = snapshot
+                self._update_fbr_submitted_counter()
+                self._update_today_submitted_counter()
+                self._update_month_submitted_counter()
 
             if processing > 0 and current:
                 status_text = f"⏳ Uploading: {current['invoice_number']}"
@@ -9251,11 +9416,13 @@ class MainWindow(QMainWindow):
         self.invoice_upload_status_label.setStyleSheet(style)
 
     def _submit_invoice(self) -> None:
-        if not self.invoice_submit_btn.isEnabled():
+        if getattr(self, "_invoice_submit_in_flight", False) or not self.invoice_submit_btn.isEnabled():
             logger.warning("Duplicate _submit_invoice call prevented (button already disabled).")
             return
+        self._invoice_submit_in_flight = True
 
         if not self._validate_invoice_form():
+            self._invoice_submit_in_flight = False
             return
 
         # Final human checkpoint before an invoice goes to FBR - a
@@ -9268,10 +9435,15 @@ class MainWindow(QMainWindow):
         review_rows = [
             ("Buyer Name", self.invoice_buyer_name_input.text().strip()),
             ("CNIC", self.invoice_buyer_cnic_input.text().strip()),
+            ("NTN", form_validation.ntn_review_text(self.invoice_buyer_ntn_input.text())),
             ("Model", self.invoice_model_combo.currentText().strip()),
             ("Color", self.invoice_color_combo.currentText().strip()),
             ("Chassis", self.invoice_chassis_input.text().strip().upper()),
             ("Invoice Type", self.invoice_type_combo.currentText().strip()),
+            ("Amount (excl. tax)", f"Rs. {self.invoice_amount_spin.value():,.2f}"),
+            ("Sales tax", f"Rs. {self.invoice_tax_spin.value():,.2f}"),
+            ("Further tax (not sent to FBR)", f"Rs. {self.invoice_further_tax_spin.value():,.2f}"),
+            ("PCT code", (settings_service.get_active_settings().get("pct_code") or "").strip() or "—"),
         ]
         review_dialog = ConfirmSubmissionDialog(
             review_rows,
@@ -9279,6 +9451,7 @@ class MainWindow(QMainWindow):
             self,
         )
         if review_dialog.exec() != QDialog.DialogCode.Accepted:
+            self._invoice_submit_in_flight = False
             return
 
         # Disable button during submission to prevent double-clicks
@@ -9308,8 +9481,8 @@ class MainWindow(QMainWindow):
         buyer_father = self.invoice_buyer_father_input.text().strip()
         buyer_cell = self.invoice_buyer_phone_input.text().strip()
         buyer_address = self.invoice_buyer_address_input.text().strip()
-        buyer_ntn_raw = self.invoice_buyer_ntn_input.text().strip()
-        buyer_ntn = "-" if not buyer_ntn_raw or buyer_ntn_raw == "0" else buyer_ntn_raw
+        # Optional. Only a complete, real NTN is sent. Blank or incomplete is omitted.
+        buyer_ntn = form_validation.ntn_for_fbr(self.invoice_buyer_ntn_input.text())
         payment_mode = self.invoice_payment_mode_combo.currentText().strip() or "Cash"
         
         # --- New FBR fields ---
@@ -9390,6 +9563,7 @@ class MainWindow(QMainWindow):
 
     def _handle_submission_success(self, invoice_id: int) -> None:
         """Called when background invoice submission succeeds."""
+        self._invoice_submit_in_flight = False
         QApplication.restoreOverrideCursor()
         self.invoice_submit_btn.setEnabled(True)
         self.invoice_submit_btn.setText("Submit to FBR")
@@ -9411,7 +9585,24 @@ class MainWindow(QMainWindow):
             fbr_id = created.fbr_invoice_number
             
             # Green "uploaded" dialog, or amber "saved locally" with FBR's reason + retry hint.
-            notice_dialog.show_invoice_result(self, inv_num, fbr_id, created.fbr_response_message)
+            if created.sync_status == "FAILED":
+                stock_note = (
+                    "FBR rejected this invoice. The frame stays reserved on this invoice "
+                    "until you delete it."
+                )
+            elif created.sync_status == "UNKNOWN":
+                stock_note = (
+                    "FBR did not confirm the result. The frame stays reserved. "
+                    "Check the FBR portal and reconcile this same invoice before sending it again."
+                )
+            elif created.sync_status == "PENDING":
+                stock_note = (
+                    "The frame stays reserved on this invoice. "
+                    "Do not create another invoice for the same frame."
+                )
+            else:
+                stock_note = None
+            notice_dialog.show_invoice_result(self, inv_num, fbr_id, created.fbr_response_message, stock_note=stock_note)
             
             self._clear_invoice_form_after_submission()
             self._update_fbr_submitted_counter()
@@ -9443,22 +9634,36 @@ class MainWindow(QMainWindow):
 
     def _handle_submission_error(self, error_msg: str) -> None:
         """Called when background invoice submission fails."""
+        self._invoice_submit_in_flight = False
         QApplication.restoreOverrideCursor()
         self.invoice_submit_btn.setEnabled(True)
         self.invoice_submit_btn.setText("Submit to FBR")
         
         logger.error(f"FBR submission error caught in UI: {error_msg}")
         
-        # Check if it's a known FBR connection error to show friendly message
-        if "ConnectionError" in error_msg or "Timeout" in error_msg:
-            msg = "Could not connect to FBR server. Check internet connection or FBR URL settings."
+        lowered = (error_msg or "").lower()
+        if "connectionerror" in lowered or "timeout" in lowered or "did not confirm" in lowered:
+            msg = "FBR did not confirm this invoice. The frame stays reserved. Check the portal before sending it again."
+        elif "integrityerror" in lowered or "sqlalchemy" in lowered or "duplicate" in lowered:
+            msg = "This frame is already on an invoice. Open that invoice instead of creating a new one."
         else:
-            msg = f"Submission failed: {error_msg}"
+            msg = error_msg if error_msg and len(error_msg) < 300 else "The invoice could not be submitted."
             
         self._show_error("Submission Error", msg)
         self._check_invoice_form_completeness()
 
     def _reset_invoice_form(self) -> None:
+        validation = getattr(self, "_invoice_validation", None)
+        if validation is not None:
+            validation.suspend_feedback()
+        try:
+            self._reset_invoice_form_fields()
+        finally:
+            if validation is not None:
+                validation.reset()
+                validation.resume_feedback()
+
+    def _reset_invoice_form_fields(self) -> None:
         self._is_dealer_selected = False
         self._invoice_current_price = None
         if hasattr(self, "invoice_preserve_info_checkbox"):
@@ -9487,42 +9692,47 @@ class MainWindow(QMainWindow):
         self.invoice_fbr_number_display.setText("")
         self._display_invoice_qr(None)
         self._check_invoice_form_completeness()
-        if hasattr(self, "_invoice_validation"):
-            self._invoice_validation.reset()
 
     def _clear_invoice_form_after_submission(self) -> None:
-        preserve = False
-        if hasattr(self, "invoice_preserve_info_checkbox"):
-            preserve = self.invoice_preserve_info_checkbox.isChecked()
-        if not preserve:
-            self._reset_invoice_form()
-            self._generate_invoice_number()
-            self.invoice_buyer_cnic_input.setFocus()
-            return
+        validation = getattr(self, "_invoice_validation", None)
+        if validation is not None:
+            validation.suspend_feedback()
+        try:
+            preserve = False
+            if hasattr(self, "invoice_preserve_info_checkbox"):
+                preserve = self.invoice_preserve_info_checkbox.isChecked()
+            if not preserve:
+                self._reset_invoice_form()
+                self._generate_invoice_number()
+                self.invoice_buyer_cnic_input.setFocus()
+                return
 
-        self._invoice_current_price = None
-        self.invoice_model_combo.setCurrentIndex(0)
-        self.invoice_color_combo.clear()
-        self.invoice_payment_mode_combo.setCurrentIndex(0)
-        # Reset Advanced FBR Fields
-        if hasattr(self, "invoice_type_combo"):
-            self.invoice_type_combo.setCurrentIndex(3)  # Default to "11 - 3rd Schedule New"
-        if hasattr(self, "invoice_ref_usin_input"):
-            self.invoice_ref_usin_input.clear()
-        self.invoice_chassis_input.clear()
-        self.invoice_engine_input.clear()
-        self.invoice_quantity_spin.setValue(1)
-        self.invoice_amount_spin.setValue(0.0)
-        self.invoice_tax_spin.setValue(0.0)
-        self.invoice_further_tax_spin.setValue(0.0)
-        self.invoice_total_spin.setValue(0.0)
-        self.invoice_fbr_number_display.setText("")
-        self._display_invoice_qr(None)
-        self._generate_invoice_number()
-        self._check_invoice_form_completeness()
-        if hasattr(self, "_invoice_validation"):
-            self._invoice_validation.reset()
-        self.invoice_buyer_cnic_input.setFocus()
+            self._invoice_current_price = None
+            self.invoice_model_combo.setCurrentIndex(0)
+            self.invoice_color_combo.clear()
+            self.invoice_payment_mode_combo.setCurrentIndex(0)
+            # Reset Advanced FBR Fields
+            if hasattr(self, "invoice_type_combo"):
+                self.invoice_type_combo.setCurrentIndex(3)  # Default to "11 - 3rd Schedule New"
+            if hasattr(self, "invoice_ref_usin_input"):
+                self.invoice_ref_usin_input.clear()
+            self.invoice_chassis_input.clear()
+            self.invoice_engine_input.clear()
+            self.invoice_quantity_spin.setValue(1)
+            self.invoice_amount_spin.setValue(0.0)
+            self.invoice_tax_spin.setValue(0.0)
+            self.invoice_further_tax_spin.setValue(0.0)
+            self.invoice_total_spin.setValue(0.0)
+            self.invoice_fbr_number_display.setText("")
+            self._display_invoice_qr(None)
+            self._generate_invoice_number()
+            self._check_invoice_form_completeness()
+            if validation is not None:
+                validation.reset()
+            self.invoice_buyer_cnic_input.setFocus()
+        finally:
+            if validation is not None:
+                validation.resume_feedback()
 
     def _on_invoice_reset_clicked(self) -> None:
         has_data = any([
@@ -13081,13 +13291,32 @@ class MainWindow(QMainWindow):
         status = self.sales_status_combo.currentText() if hasattr(self, "sales_status_combo") else "All Statuses"
         start_dt, end_dt = self._sales_date_range()
 
+        from sqlalchemy import and_, exists, or_
+
         query = db.query(Invoice).join(Customer, isouter=True)
         if search:
             value = f"%{search}%"
+            compact = f"%{''.join(search.split())}%"
+            bike_match = exists().where(
+                and_(
+                    InvoiceItem.invoice_id == Invoice.id,
+                    Motorcycle.id == InvoiceItem.motorcycle_id,
+                    or_(
+                        Motorcycle.chassis_number.ilike(value),
+                        Motorcycle.engine_number.ilike(value),
+                        Motorcycle.chassis_number.ilike(compact),
+                        Motorcycle.engine_number.ilike(compact),
+                    ),
+                )
+            )
             query = query.filter(
-                (Invoice.invoice_number.ilike(value))
-                | (Customer.name.ilike(value))
-                | (Customer.cnic.ilike(value))
+                or_(
+                    Invoice.invoice_number.ilike(value),
+                    Invoice.fbr_invoice_number.ilike(value),
+                    Customer.name.ilike(value),
+                    Customer.cnic.ilike(value),
+                    bike_match,
+                )
             )
         if status == "Synced":
             query = query.filter(Invoice.is_fiscalized.is_(True))
@@ -13208,6 +13437,8 @@ class MainWindow(QMainWindow):
         self._on_sales_filters_changed()
 
     def _on_sales_clear_filters(self) -> None:
+        if hasattr(self, "_sales_search_timer"):
+            self._sales_search_timer.stop()
         if hasattr(self, "sales_search_input"):
             self.sales_search_input.blockSignals(True)
             self.sales_search_input.clear()

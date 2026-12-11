@@ -116,8 +116,8 @@ def _fill_valid(h, chassis="HB473270", engine="ENG-OWN"):
 
 def test_the_validator_is_wired_to_every_required_field(window):
     names = [f.key for f in window._invoice_validation._fields]
-    assert names == ["CNIC", "Buyer Name", "Father Name", "Cell (Phone)", "Address", "Model", "Color",
-                     "Chassis Number", "Engine Number", "Amount (Excl. Tax)"]
+    assert names == ["CNIC", "NTN", "Buyer Name", "Father Name", "Cell (Phone)", "Address", "Model", "Color",
+                     "Chassis Number", "Engine Number", "Reference USIN", "Amount (Excl. Tax)"]
 
 
 def test_an_empty_form_fails_and_is_shown_inline_not_in_a_dialog(window):
@@ -144,8 +144,8 @@ def test_bad_formats_are_caught_inline_with_the_existing_messages(window):
     window.invoice_buyer_phone_input.setText("0302142")
     assert window._validate_invoice_form() is False
     msgs = dict(window._invoice_validation.visible_errors())
-    assert msgs["CNIC"] == "CNIC format must be 12345-1234567-1."
-    assert msgs["Cell (Phone)"] == "Cell must be 03XXXXXXXXX."
+    assert msgs["CNIC"] == "Format must be 12345-1234567-1."
+    assert msgs["Cell (Phone)"] == "Format must be 03XXXXXXXXX."
     assert window.dialogs == []
 
 
@@ -183,6 +183,87 @@ def test_submit_button_gating_is_unchanged_and_explained_by_a_tooltip(window):
     window._check_invoice_form_completeness()
     assert window.invoice_submit_btn.isEnabled()
     assert window.invoice_submit_btn.toolTip() == ""
+
+
+def test_submit_clear_leaves_cnic_without_a_validation_error(window, qapp):
+    window.invoice_buyer_cnic_input.setText("33302-0085847-5")
+    window.invoice_buyer_cnic_input.setFocus()
+    window._invoice_validation.reveal_all(focus_first=False)
+    window._clear_invoice_form_after_submission()
+    qapp.processEvents()
+    assert window.invoice_buyer_cnic_input.text() == ""
+    assert window.invoice_buyer_cnic_input.property("vstate") in (None, "neutral")
+    assert all(name != "CNIC" for name, _msg in window._invoice_validation.visible_errors())
+
+
+def test_ntn_is_optional_blank_or_partial(window):
+    _fill_valid(window)
+    window.invoice_buyer_ntn_input.clear()
+    assert window._validate_invoice_form() is True
+    window._check_invoice_form_completeness()
+    assert window.invoice_submit_btn.isEnabled()
+    window.invoice_buyer_ntn_input.setText("-")
+    assert window.invoice_buyer_ntn_input.text() == "-"
+    assert window._validate_invoice_form() is True
+    window._check_invoice_form_completeness()
+    assert window.invoice_submit_btn.isEnabled()
+    assert window.invoice_buyer_ntn_input.property("vstate") in (None, "neutral")
+    window.invoice_buyer_ntn_input.setText("12345")
+    assert window._validate_invoice_form() is True
+    window._check_invoice_form_completeness()
+    assert window.invoice_submit_btn.isEnabled()
+    assert window._invoice_validation.visible_errors() == []
+    assert window.invoice_buyer_ntn_input.property("vstate") == "warn"
+    window.invoice_buyer_ntn_input.setText("1234567-8")
+    assert window.invoice_buyer_ntn_input.property("vstate") == "valid"
+
+
+def test_a_short_name_address_or_chassis_is_rejected(window):
+    _fill_valid(window)
+    window.invoice_buyer_name_input.setText("A")
+    window.invoice_buyer_father_input.setText("Bo")
+    window.invoice_buyer_address_input.setText("LHR")
+    window.invoice_chassis_input.setText("HB 1")
+    assert window._validate_invoice_form() is False
+    msgs = dict(window._invoice_validation.visible_errors())
+    assert "3 letters" in msgs["Buyer Name"]
+    assert "3 letters" in msgs["Father Name"]
+    assert "5 characters" in msgs["Address"]
+    assert "spaces" in msgs["Chassis Number"]
+    window._check_invoice_form_completeness()
+    assert not window.invoice_submit_btn.isEnabled()
+
+
+def test_a_repeated_digit_cnic_is_rejected(window):
+    _fill_valid(window)
+    window.invoice_buyer_cnic_input.setText("00000-0000000-0")
+    assert window._validate_invoice_form() is False
+    msgs = dict(window._invoice_validation.visible_errors())
+    assert "same digit" in msgs["CNIC"]
+
+
+def test_a_debit_note_requires_a_reference_usin(window):
+    _fill_valid(window)
+    window.invoice_type_combo.setCurrentText("2 - Debit Note")
+    window._check_invoice_form_completeness()
+    assert not window.invoice_submit_btn.isEnabled()
+    assert window.invoice_fbr_advanced_toggle.isChecked()
+    assert window._validate_invoice_form() is False
+    msgs = dict(window._invoice_validation.visible_errors())
+    assert "Reference USIN" in msgs
+    window.invoice_ref_usin_input.setText("RE-100")
+    window._check_invoice_form_completeness()
+    assert window.invoice_submit_btn.isEnabled()
+    assert window._validate_invoice_form() is True
+
+
+def test_the_bill_total_is_calculated_and_not_typed(window):
+    window.invoice_amount_spin.setValue(100)
+    window.invoice_tax_spin.setValue(18)
+    window.invoice_further_tax_spin.setValue(3)
+    assert window.invoice_total_spin.value() == 121
+    assert window.invoice_total_spin.isReadOnly()
+    assert "8711.2010" in window.invoice_pct_label.text()
 
 
 def test_the_old_bottom_hint_is_hidden_but_still_filled_in(window):
@@ -237,7 +318,7 @@ def test_failed_fbr_upload_shows_the_saved_locally_dialog_with_the_reason(window
     assert d.kind == "warning" and d.windowTitle() == "Local Save Success"
     assert "RE-0051" in d.message_label.text()
     assert d.callout_text.text() == "Invalid data received.Invalid Invoice Type"
-    assert "Reports section" in d.hint_label.text()
+    assert "frame stays reserved" in d.hint_label.text()
 
 
 def test_successful_fbr_upload_shows_the_green_dialog_with_the_fbr_id(window, monkeypatch, shown_notices):
@@ -432,6 +513,9 @@ def test_the_ball_follows_the_background_queue_refresh(window):
     _seed_invoices()
     window._update_invoice_upload_status()
     assert window.invoice_pending_ball.count() == 1
+    before_today = int(window.invoice_today_stat_value.text())
+    before_month = int(window.invoice_month_stat_value.text())
+    before_all = int(window.invoice_fbr_stat_value.text())
     db = dbs.SessionLocal()
     inv = db.query(Invoice).filter_by(invoice_number="P-5").one()
     inv.fbr_invoice_number, inv.sync_status = "FBR-5", "SYNCED"          # the queue just uploaded it
@@ -439,6 +523,9 @@ def test_the_ball_follows_the_background_queue_refresh(window):
     db.close()
     window._update_invoice_upload_status()
     assert window.invoice_pending_ball.count() == 0
+    assert int(window.invoice_today_stat_value.text()) == before_today + 1
+    assert int(window.invoice_month_stat_value.text()) == before_month + 1
+    assert int(window.invoice_fbr_stat_value.text()) == before_all + 1
 
 
 # ---- the invoice detail popup is resizable ---------------------------------------------------

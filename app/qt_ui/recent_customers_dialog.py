@@ -170,9 +170,9 @@ class RecentCustomersDialog(QDialog):
                 outline: none;
                 font-size: 13px;
             }
-            QTableView::item {
-                padding: 12px;
-                border-bottom: 1px solid #f8f9fa;
+            QTableView::item:selected {
+                background-color: #e3f2fd;
+                color: #1a365d;
             }
             QHeaderView::section {
                 background-color: #f8f9fa;
@@ -236,7 +236,9 @@ class RecentCustomersDialog(QDialog):
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setAlternatingRowColors(True)
         self.table.setShowGrid(False)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.verticalHeader().setVisible(False)
+        self.table.verticalHeader().setDefaultSectionSize(42)
         self.table.doubleClicked.connect(self._accept_current)
 
         header = self.table.horizontalHeader()

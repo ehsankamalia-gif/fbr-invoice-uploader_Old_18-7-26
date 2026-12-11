@@ -94,15 +94,42 @@ def test_phone_rule_matches_the_form_regex(text, ok):
 
 def test_rules_have_not_drifted_from_the_forms_own_patterns():
     src = (Path(__file__).resolve().parents[1] / "app" / "qt_ui" / "main_window.py").read_text(encoding="utf-8")
-    assert 'r"^\\d{5}-\\d{7}-\\d$"' in src       # the CNIC pattern the form itself uses
-    assert 'r"^03\\d{9}$"' in src                # the phone pattern the form itself uses
+    assert "form_validation.cnic_rule" in src
+    assert "form_validation.phone_rule" in src
     assert fv._CNIC_RE.pattern == r"^\d{5}-\d{7}-\d$"
     assert fv._PHONE_RE.pattern == r"^03\d{9}$"
 
 
+@pytest.mark.parametrize("text", ["", "-", "1234567", "1234567-8", "123", "abc", "0000000"])
+def test_ntn_rule_never_blocks_because_the_field_is_optional(text):
+    assert fv.ntn_rule(text) is None
+
+
+def test_only_a_real_complete_ntn_is_sent():
+    assert fv.ntn_for_fbr("") is None
+    assert fv.ntn_for_fbr("-") is None
+    assert fv.ntn_for_fbr("12345") is None
+    assert fv.ntn_for_fbr("0000000") is None
+    assert fv.ntn_for_fbr("1234567") == "1234567"
+    assert fv.ntn_for_fbr("1234567-8") == "1234567-8"
+    assert fv.ntn_note("-") is None
+    assert fv.ntn_note("") is None
+    assert fv.ntn_note("12345") and "not sent" in fv.ntn_note("12345")
+    assert fv.ntn_note("1234567") is None
+    assert fv.ntn_review_text("12345") == "— (not sent)"
+    assert fv.ntn_review_text("") == "—"
+    assert fv.ntn_review_text("-") == "—"
+
+
 def test_messages_match_the_existing_dialog_wording():
     assert fv.cnic_rule("") == "CNIC is required."
+    assert fv.cnic_rule("00000-0000000-0") == "CNIC cannot be the same digit repeated."
     assert fv.phone_rule("") == "Cell number is required."
+    assert fv.person_name_rule("Buyer name")("A") == "Buyer name must be at least 3 letters."
+    assert fv.address_rule("AB") == "Address must be at least 5 characters."
+    assert fv.machine_number_rule("Chassis number")("A B") == "Chassis number cannot contain spaces."
+    assert fv.reference_usin_rule("2 - Debit Note", "") == "Reference USIN is required for a debit or credit note."
+    assert fv.reference_usin_rule("11 - 3rd Schedule New", "") is None
     assert fv.required("Buyer name is required.")("") == "Buyer name is required."
     assert fv.amount_rule(0) and fv.amount_rule(0.01) is None
 
@@ -188,6 +215,24 @@ def test_combo_and_spin_validate_too(form):
     assert form.state(form.model) == "valid" and form.state(form.amount) == "valid"
 
 
+def test_clearing_after_submit_does_not_flag_the_empty_cnic(form):
+    form.cnic.setText("33302-0085847-5")
+    form.cnic.setFocus()
+    form.v.reveal_all(focus_first=False)
+    form.v.suspend_feedback()
+    form.cnic.clear()
+    form.v.reset()
+    form.name.setFocus()
+    form.cnic.setFocus()
+    form.blur(form.cnic)
+    assert form.state(form.cnic) in (None, "neutral")
+    assert form.v.visible_errors() == []
+    form.v.resume_feedback()
+    form.qapp.processEvents()
+    form.blur(form.cnic)
+    assert form.state(form.cnic) == "invalid"
+
+
 def test_reset_returns_to_a_pristine_form(form):
     form.v.reveal_all(focus_first=False)
     form.v.reset()
@@ -234,7 +279,7 @@ def test_message_sits_in_the_gap_below_its_field(form):
 # ---- the stylesheet understands the states ------------------------------------------------
 def test_stylesheet_has_invalid_and_valid_states():
     css = build_invoice_page_qss()
-    assert '[vstate="invalid"]' in css and '[vstate="valid"]' in css
+    assert '[vstate="invalid"]' in css and '[vstate="valid"]' in css and '[vstate="warn"]' in css
     assert "#d64545" in css
 
 

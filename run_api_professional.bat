@@ -48,7 +48,7 @@ echo.
 
 REM Start server with auto-reload
 :loop
-python -m uvicorn app.api.server:app --host 0.0.0.0 --port 8000 --reload --log-level info
+python -m uvicorn app.api.server:app --host 127.0.0.1 --port 8000 --reload --log-level info
 echo.
 echo [WARNING] Server stopped unexpectedly. Restarting in 3 seconds...
 timeout /t 3 /nobreak >nul

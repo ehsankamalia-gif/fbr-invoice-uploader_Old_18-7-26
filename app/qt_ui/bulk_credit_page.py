@@ -264,8 +264,7 @@ class BulkCreditPage(QWidget):
                     f"Bulk purchase processed successfully.\n\n"
                     f"--- Customer Portal Account Created ---\n"
                     f"Login (Phone): {portal_creds['phone_number']}\n"
-                    f"Password: {portal_creds['password']}\n"
-                    f"Credentials sent via SMS to {portal_creds['phone_number']}"
+                    f"The password was sent by SMS to {portal_creds['phone_number']} and is not shown here."
                 )
                 QMessageBox.information(self, "Success - Portal Access Granted", msg)
             else:

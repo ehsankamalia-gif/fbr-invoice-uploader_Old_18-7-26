@@ -25,7 +25,7 @@ SUPERVISOR_SCRIPT = PROJECT_ROOT / "app" / "api" / "persistent_server.py"
 SUPERVISOR_MODULE = "app.api.persistent_server"
 
 API_HOST = "127.0.0.1"
-API_BIND_HOST = "0.0.0.0"
+API_BIND_HOST = "127.0.0.1"
 API_PORT = 8000
 STALE_STATUS_SECONDS = 15
 STOP_WAIT_SECONDS = 10

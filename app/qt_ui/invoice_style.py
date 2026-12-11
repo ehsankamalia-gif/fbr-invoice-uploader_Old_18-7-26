@@ -201,6 +201,10 @@ def build_invoice_page_qss() -> str:
     #invoicePage QDoubleSpinBox[vstate="valid"]:focus {{
         border: 1px solid {_FOCUS};
     }}
+    #invoicePage QLineEdit[vstate="warn"], #invoicePage QComboBox[vstate="warn"],
+    #invoicePage QDoubleSpinBox[vstate="warn"] {{
+        border: 1px solid #e0a100; background-color: #fffaf0;
+    }}
     """
 
 

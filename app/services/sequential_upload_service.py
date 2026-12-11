@@ -28,6 +28,10 @@ class SequentialUploadService:
     def start(self):
         """Starts the sequential upload service in a background thread."""
         if not self._is_running:
+            try:
+                invoice_service.quarantine_interrupted_submissions()
+            except Exception as e:
+                logger.error(f"Could not quarantine interrupted FBR submissions: {e}", exc_info=True)
             self._stop_event.clear()
             self._thread = threading.Thread(target=self._run_loop, daemon=True)
             self._thread.start()
@@ -101,16 +105,21 @@ class SequentialUploadService:
                     logger.error(f"Failed to sync invoice {invoice.invoice_number}: {str(e)}")
                     db.rollback()
                     
-                # Handle result
+                # UNKNOWN and FAILED are finished for this pass. Scheduling
+                # another post would send the same sale again without knowing
+                # whether FBR already accepted it.
                 if success:
                     logger.info(f"Invoice {invoice.invoice_number} synced successfully")
-                else:
+                elif invoice.sync_status == "PENDING":
                     logger.warning(f"Invoice {invoice.invoice_number} failed to sync")
                     self._handle_failure(invoice)
                     db.add(invoice)
                     db.commit()
+                else:
+                    logger.warning(
+                        f"Invoice {invoice.invoice_number} is {invoice.sync_status}; not queued again."
+                    )
                     
-                # Mark as not processing
                 invoice.is_processing = False
                 invoice.status_updated_at = datetime.utcnow()
                 db.add(invoice)
@@ -170,14 +179,29 @@ class SequentialUploadService:
                 invoice = db.query(Invoice).get(invoice_id)
                 
                 if invoice:
+                    if invoice.sync_status == "UNKNOWN":
+                        raise ValueError(
+                            f"Invoice {invoice.invoice_number} was not confirmed by FBR. "
+                            "Check the FBR portal and reconcile this invoice before sending it again."
+                        )
+                    if invoice.sync_status in ("SYNCED", "PROCESSING") or invoice.is_fiscalized:
+                        raise ValueError(
+                            f"Invoice {invoice.invoice_number} is {invoice.sync_status} and cannot be submitted again."
+                        )
+                    if invoice.sync_status not in ("FAILED", "PENDING"):
+                        raise ValueError(
+                            f"Invoice {invoice.invoice_number} is {invoice.sync_status} and cannot be submitted again."
+                        )
                     invoice.sync_status = "PENDING"
                     invoice.is_processing = False
-                    invoice.upload_attempts = 0
                     invoice.next_upload_attempt = None
                     invoice.status_updated_at = datetime.utcnow()
                     db.commit()
                     logger.info(f"Invoice {invoice.invoice_number} queued for upload")
                     
+            except ValueError:
+                db.rollback()
+                raise
             except Exception as e:
                 logger.error(f"Error queueing invoice {invoice_id}: {str(e)}")
                 db.rollback()
@@ -193,11 +217,17 @@ class SequentialUploadService:
                 invoice = db.query(Invoice).get(invoice_id)
                 
                 if invoice and invoice.sync_status == "PENDING":
+                    if invoice.is_processing or (invoice.upload_attempts or 0) > 0:
+                        raise ValueError(
+                            f"Invoice {invoice.invoice_number} may already have been sent. "
+                            "It cannot be cancelled until FBR's result is known."
+                        )
                     invoice.sync_status = "FAILED"
+                    invoice.fbr_response_message = "Cancelled locally before FBR was contacted."
                     invoice.is_processing = False
                     invoice.status_updated_at = datetime.utcnow()
                     db.commit()
-                    logger.info(f"Invoice {invoice.invoice_number} upload canceled")
+                    logger.info(f"Invoice {invoice.invoice_number} cancelled before it was sent")
                     
             except Exception as e:
                 logger.error(f"Error canceling invoice {invoice_id}: {str(e)}")

@@ -79,23 +79,33 @@ def _get_role(role_header: Optional[str]) -> str:
     return "admin" if auth_session.is_admin() else (auth_session.current_role() or "staff").lower()
 
 
+# A fresh token per process, unless the operator pinned one in the environment.
+# Pages embed it, and every API call must send it back. A website open on the
+# same PC can no longer read report data just because the desktop user is logged in.
+_REPORTING_SESSION_TOKEN = (os.getenv("REPORTING_ACCESS_TOKEN") or "").strip() or secrets.token_urlsafe(32)
+
+
+def reporting_session_token() -> str:
+    return _REPORTING_SESSION_TOKEN
+
+
+def _with_session_token(html: str) -> str:
+    return html.replace("token: ''", f"token: {json.dumps(_REPORTING_SESSION_TOKEN)}", )
+
+
 def _require_auth(
     api_key: Optional[str],
     role: str,
     required_roles: Optional[List[str]] = None,
 ) -> None:
-    """Hard-requires an actual logged-in desktop session - this reporting
-    server starts only after login now (see app/qt_main.py), but still
-    checks directly here rather than trusting that ordering alone. The
-    REPORTING_ACCESS_TOKEN env var, if set, is an *additional* check on top
-    of this, e.g. for a future remote-access scenario - it was previously
-    the ONLY check, and a no-op whenever that env var wasn't set (i.e.
-    always, on this install)."""
+    """Requires the logged-in desktop session and this process's reporting token.
+    The token is embedded in the portal pages. Callers that only share a machine
+    with the desktop app are not trusted."""
     from app.services.auth_session import auth_session
     if not auth_session.is_logged_in():
         raise HTTPException(status_code=401, detail="Unauthorized - no desktop session is logged in.")
-    configured_key = (os.getenv("REPORTING_ACCESS_TOKEN") or "").strip()
-    if configured_key and (api_key or "").strip() != configured_key:
+    presented = (api_key or "").strip()
+    if not presented or not secrets.compare_digest(presented, _REPORTING_SESSION_TOKEN):
         raise HTTPException(status_code=401, detail="Unauthorized")
     if required_roles and role not in [r.lower() for r in required_roles]:
         raise HTTPException(status_code=403, detail="Forbidden")
@@ -130,10 +140,10 @@ app = FastAPI(title="FBR Reporting Portal v2")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=["http://127.0.0.1:9000", "http://localhost:9000"],
     allow_credentials=False,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "DELETE"],
+    allow_headers=["Content-Type", "X-API-Key", "X-User-Role"],
 )
 
 _print_preview_lock = threading.Lock()
@@ -3316,7 +3326,7 @@ def root() -> RedirectResponse:
 
 @app.get("/dashboard", response_class=HTMLResponse)
 def dashboard() -> str:
-    return _render_dashboard_html()
+    return _with_session_token(_render_dashboard_html())
 
 @app.get("/favicon.ico")
 def favicon() -> StreamingResponse:
@@ -3325,17 +3335,17 @@ def favicon() -> StreamingResponse:
 
 @app.get("/builder", response_class=HTMLResponse)
 def builder() -> str:
-    return _render_builder_html()
+    return _with_session_token(_render_builder_html())
 
 
 @app.get("/schedules", response_class=HTMLResponse)
 def schedules_page() -> str:
-    return _render_schedules_html()
+    return _with_session_token(_render_schedules_html())
 
 
 @app.get("/lookup", response_class=HTMLResponse)
 def lookup_page() -> str:
-    return _render_lookup_html()
+    return _with_session_token(_render_lookup_html())
 
 
 def _customer_to_dict(c: Customer) -> Dict[str, Any]:
