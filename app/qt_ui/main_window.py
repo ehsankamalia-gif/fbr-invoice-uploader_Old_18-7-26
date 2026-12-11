@@ -5742,250 +5742,217 @@ class MainWindow(QMainWindow):
         if hasattr(self, "nav_header_label"):
             self.nav_header_label.setText(business_name.upper())
         if hasattr(self, "welcome_title_label"):
-            self.welcome_title_label.setText(f"Welcome back to {business_name} FBR System!")
+            self.welcome_title_label.setText(f"Welcome back to {business_name} FBR System")
 
     def _create_welcome_page(self) -> QWidget:
         page = QWidget(self)
-        page.setStyleSheet("background-color: #f5f7fa;")
-        
-        # Main layout for the page with a scroll area
+        page.setObjectName("welcomePage")
+        page.setStyleSheet("QWidget#welcomePage { background-color: #f3f5f8; }")
+
         main_layout = QVBoxLayout(page)
         main_layout.setContentsMargins(0, 0, 0, 0)
 
         scroll = PanScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setStyleSheet("QScrollArea { border: none; background-color: transparent; }")
-        
+
         scroll_content = QWidget()
         scroll_content.setStyleSheet("background-color: transparent;")
         layout = QVBoxLayout(scroll_content)
-        layout.setContentsMargins(60, 60, 60, 60)
-        layout.setSpacing(40)
+        layout.setContentsMargins(36, 32, 36, 32)
+        layout.setSpacing(22)
 
-        # Main Banner - Enhanced with professional design
         banner = QFrame()
         banner.setObjectName("welcomeBanner")
         banner.setStyleSheet("""
             QFrame#welcomeBanner {
-                background: qlineargradient( x1:0 y1:0, x2:1 y2:0, 
-                    stop:0 #1e3c72, stop:0.5 #2a5298, stop:1 #7e98d3);
-                border-radius: 20px;
-                padding: 40px;
-                box-shadow: 0 10px 30px rgba(0, 0, 0, 0.15);
+                background-color: #122033;
+                border: none;
+                border-radius: 16px;
             }
         """)
-        banner_layout = QVBoxLayout(banner)
-        banner_layout.setContentsMargins(0, 0, 0, 0)
+        banner_row = QHBoxLayout(banner)
+        banner_row.setContentsMargins(0, 0, 0, 0)
+        banner_row.setSpacing(0)
+        rail = QFrame()
+        rail.setFixedWidth(7)
+        rail.setStyleSheet(
+            "background-color: #c4a36a; border: none;"
+            "border-top-left-radius: 16px; border-bottom-left-radius: 16px;"
+        )
+        banner_row.addWidget(rail)
+        banner_body = QWidget()
+        banner_body.setStyleSheet("background: transparent;")
+        banner_layout = QVBoxLayout(banner_body)
+        banner_layout.setContentsMargins(28, 26, 32, 26)
+        banner_layout.setSpacing(8)
 
-        title = QLabel(f"Welcome back to {self.windowTitle()}!")
+        title = QLabel(f"Welcome back to {self.windowTitle()}")
         title.setStyleSheet("""
-            color: white;
-            font-size: 32px;
-            font-weight: bold;
+            color: #f6f1e7;
+            font-family: Georgia;
+            font-size: 26px;
+            font-weight: 600;
             background: transparent;
-            margin-bottom: 10px;
+            border: none;
         """)
         title.setWordWrap(True)
-        # Built once at startup and never recreated - kept referenced so
-        # _update_app_branding() can refresh it when the active company
-        # changes, matching nav_header_label/setWindowTitle.
+        # Kept so a company change still rewrites this line.
         self.welcome_title_label = title
-        
-        subtitle = QLabel("Your complete solution for FBR Invoice Management and Sales Tracking.")
+
+        subtitle = QLabel("Invoices, stock, and FBR submissions for this desk.")
         subtitle.setStyleSheet("""
-            color: #d1d9ff; 
-            font-size: 18px; 
+            color: #c5d0dc;
+            font-size: 14px;
             background: transparent;
-            line-height: 1.4;
+            border: none;
         """)
         subtitle.setWordWrap(True)
-        
         banner_layout.addWidget(title)
         banner_layout.addWidget(subtitle)
-        banner_layout.addStretch()
-        
+        banner_row.addWidget(banner_body, 1)
         layout.addWidget(banner)
 
-        # Quick Actions Grid - Professional card design
-        actions_header = QLabel("Quick Actions")
-        actions_header.setStyleSheet("""
-            font-size: 22px; 
-            font-weight: bold; 
-            color: #1a2332;
-            margin-bottom: 10px;
-        """)
+        actions_header = QLabel("Open")
+        actions_header.setStyleSheet(
+            "font-size: 15px; font-weight: 600; color: #122033; background: transparent;"
+        )
         layout.addWidget(actions_header)
 
-        # Using QGridLayout for better responsiveness in small screens
         actions_container = QWidget()
+        actions_container.setStyleSheet("background: transparent;")
         actions_grid = QGridLayout(actions_container)
         actions_grid.setContentsMargins(0, 0, 0, 0)
-        actions_grid.setSpacing(25)
-
-        actions_grid.addWidget(self._create_action_card("📝", "Create Invoice", "Generate a new tax invoice", "invoice"), 0, 0)
-        actions_grid.addWidget(self._create_action_card("📦", "Inventory", "Manage motorcycle stock", "inventory"), 0, 1)
-        actions_grid.addWidget(self._create_action_card("📈", "Sales Reports", "View sales performance", "reports"), 0, 2)
-        actions_grid.addWidget(self._create_action_card("⚙️", "Settings", "Configure API & Business", "settings"), 0, 3)
-        
-        # Ensure columns grow equally
+        actions_grid.setSpacing(16)
+        actions_grid.addWidget(self._create_action_card("fa5s.file-alt", "Create Invoice", "Start a new tax invoice", "invoice"), 0, 0)
+        actions_grid.addWidget(self._create_action_card("fa5s.motorcycle", "Inventory", "Frames in stock", "inventory"), 0, 1)
+        actions_grid.addWidget(self._create_action_card("fa5s.chart-line", "Sales Reports", "Invoices sent to FBR", "reports"), 0, 2)
+        actions_grid.addWidget(self._create_action_card("fa5s.cog", "Settings", "Business and connection", "settings"), 0, 3)
         for i in range(4):
             actions_grid.setColumnStretch(i, 1)
-
         layout.addWidget(actions_container)
 
-        # Statistics Summary - Enhanced with professional styling
-        stats_header = QLabel("Today's Overview")
-        stats_header.setStyleSheet("""
-            font-size: 22px; 
-            font-weight: bold; 
-            color: #1a2332;
-            margin-bottom: 10px;
-        """)
+        stats_header = QLabel("At a glance")
+        stats_header.setStyleSheet(
+            "font-size: 15px; font-weight: 600; color: #122033; background: transparent;"
+        )
         layout.addWidget(stats_header)
 
         stats_container = QWidget()
+        stats_container.setStyleSheet("background: transparent;")
         stats_grid = QGridLayout(stats_container)
         stats_grid.setContentsMargins(0, 0, 0, 0)
-        stats_grid.setSpacing(25)
-
+        stats_grid.setSpacing(16)
         self.welcome_total_invoices_lbl = QLabel("0")
-        stats_grid.addWidget(self._create_stat_widget("Total Invoices", self.welcome_total_invoices_lbl), 0, 0)
-
+        stats_grid.addWidget(self._create_stat_widget("Total invoices", self.welcome_total_invoices_lbl), 0, 0)
         self.welcome_fbr_synced_lbl = QLabel("0")
-        stats_grid.addWidget(self._create_stat_widget("FBR Synced", self.welcome_fbr_synced_lbl), 0, 1)
-
+        stats_grid.addWidget(self._create_stat_widget("FBR synced", self.welcome_fbr_synced_lbl), 0, 1)
         self.welcome_pending_sync_lbl = QLabel("0")
-        stats_grid.addWidget(self._create_stat_widget("Pending Sync", self.welcome_pending_sync_lbl), 0, 2)
-        
+        stats_grid.addWidget(self._create_stat_widget("Pending sync", self.welcome_pending_sync_lbl), 0, 2)
         for i in range(3):
             stats_grid.setColumnStretch(i, 1)
-
         layout.addWidget(stats_container)
 
-        # App Info / Status - Enhanced design
         info_frame = QFrame()
+        info_frame.setObjectName("welcomeStatus")
         info_frame.setStyleSheet("""
-            background-color: white; 
-            border: 1px solid #e8eef3; 
-            border-radius: 16px; 
-            padding: 25px;
-            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
+            QFrame#welcomeStatus {
+                background-color: #ffffff;
+                border: 1px solid #e4e0d6;
+                border-radius: 12px;
+            }
         """)
         info_layout = QHBoxLayout(info_frame)
-        
+        info_layout.setContentsMargins(18, 12, 18, 12)
         status_dot = QLabel("●")
-        status_dot.setStyleSheet("color: #27ae60; font-size: 22px;")
-        
+        status_dot.setStyleSheet("color: #c4a36a; font-size: 10px; background: transparent; border: none;")
         active_env = settings_service.get_active_environment()
-        status_text = QLabel(f"System Status: <b>Online</b>  |  Environment: <b>{active_env}</b>")
-        status_text.setStyleSheet("color: #2c3e50; font-size: 15px;")
-        
+        status_text = QLabel(f"Online  ·  {active_env}")
+        status_text.setStyleSheet("color: #1a2433; font-size: 13px; background: transparent; border: none;")
         info_layout.addWidget(status_dot)
         info_layout.addWidget(status_text)
         info_layout.addStretch()
-        
         layout.addWidget(info_frame)
         layout.addStretch()
-        
+
         scroll.setWidget(scroll_content)
         main_layout.addWidget(scroll)
-        
         return page
 
-    def _create_action_card(self, icon: str, title: str, desc: str, page_key: str) -> QFrame:
+    def _create_action_card(self, icon_name: str, title: str, desc: str, page_key: str) -> QFrame:
+        from app.qt_ui.icons import icon as load_icon
+
         card = QFrame()
         card.setCursor(Qt.CursorShape.PointingHandCursor)
+        card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        card.setFixedHeight(168)
         card.setStyleSheet("""
             QFrame {
-                background-color: white;
-                border: 1px solid #e8eef3;
-                border-radius: 16px;
-                min-width: 190px;
-                min-height: 160px;
-                box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-                transition: all 0.3s ease;
+                background-color: #ffffff;
+                border: 1px solid #e4e0d6;
+                border-radius: 14px;
             }
             QFrame:hover {
-                border: 1px solid #4a6fa5;
-                background-color: #f8fafc;
-                box-shadow: 0 8px 25px rgba(0, 0, 0, 0.12);
-                transform: translateY(-3px);
+                border: 1px solid #c4a36a;
+                background-color: #fbf8f2;
             }
         """)
-        
         layout = QVBoxLayout(card)
-        layout.setContentsMargins(25, 25, 25, 25)
-        layout.setSpacing(12)
-        
-        icon_lbl = QLabel(icon)
-        icon_lbl.setStyleSheet("font-size: 36px; border: none; background: transparent;")
+        layout.setContentsMargins(18, 20, 18, 18)
+        layout.setSpacing(8)
+
+        icon_lbl = QLabel()
+        icon_lbl.setPixmap(load_icon(icon_name, "#122033").pixmap(26, 26))
         icon_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        icon_lbl.setStyleSheet("border: none; background: transparent;")
         icon_lbl.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        
+
         title_lbl = QLabel(title)
-        title_lbl.setStyleSheet("""
-            font-size: 17px; 
-            font-weight: bold; 
-            color: #1a2332; 
-            border: none; 
-            background: transparent;
-        """)
+        title_lbl.setStyleSheet(
+            "font-size: 15px; font-weight: 600; color: #122033; border: none; background: transparent;"
+        )
         title_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         title_lbl.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        
+
         desc_lbl = QLabel(desc)
-        desc_lbl.setStyleSheet("""
-            font-size: 13px; 
-            color: #64748b; 
-            border: none; 
-            background: transparent;
-            line-height: 1.3;
-        """)
+        desc_lbl.setStyleSheet(
+            "font-size: 12px; color: #5c6b7a; border: none; background: transparent;"
+        )
         desc_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         desc_lbl.setWordWrap(True)
         desc_lbl.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        
+
         layout.addWidget(icon_lbl)
         layout.addWidget(title_lbl)
         layout.addWidget(desc_lbl)
-        
-        # Make card clickable via event filter
-        filter_obj = _ClickableFilter(card, self._select_page, page_key)
-        card.installEventFilter(filter_obj)
-        
+        card.installEventFilter(_ClickableFilter(card, self._select_page, page_key))
         return card
 
     def _create_stat_widget(self, title: str, val_lbl: QLabel) -> QFrame:
         card = QFrame()
+        card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        card.setFixedHeight(118)
         card.setStyleSheet("""
             QFrame {
-                background-color: white;
-                border: 1px solid #e8eef3;
-                border-radius: 16px;
-                padding: 20px;
-                box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+                background-color: #ffffff;
+                border: 1px solid #e4e0d6;
+                border-radius: 14px;
             }
         """)
         layout = QVBoxLayout(card)
-        layout.setSpacing(8)
-        
+        layout.setContentsMargins(18, 16, 18, 16)
+        layout.setSpacing(4)
+        rule = QFrame()
+        rule.setFixedSize(28, 3)
+        rule.setStyleSheet("background-color: #c4a36a; border: none; border-radius: 1px;")
         title_lbl = QLabel(title)
-        title_lbl.setStyleSheet("""
-            color: #64748b; 
-            font-size: 12px; 
-            text-transform: uppercase; 
-            font-weight: bold; 
-            border: none;
-            letter-spacing: 0.5px;
-        """)
-        
-        val_lbl.setStyleSheet("""
-            color: #1a2332; 
-            font-size: 28px; 
-            font-weight: bold; 
-            border: none;
-        """)
-        
+        title_lbl.setStyleSheet(
+            "color: #5c6b7a; font-size: 13px; font-weight: 600; border: none; background: transparent;"
+        )
+        val_lbl.setStyleSheet(
+            "color: #122033; font-size: 28px; font-weight: 600; border: none; background: transparent;"
+        )
+        layout.addWidget(rule)
         layout.addWidget(title_lbl)
         layout.addWidget(val_lbl)
         return card
