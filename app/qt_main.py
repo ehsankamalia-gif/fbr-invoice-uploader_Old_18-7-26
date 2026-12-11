@@ -375,6 +375,7 @@ def main() -> None:
     splash = SignInSplash(_signed_in_company_name())
     splash.show()
     app.processEvents()
+    splash.begin_clock()
 
     # Only start the reporting portal (a local web server, browser-reachable
     # at 127.0.0.1:9000) once someone has actually authenticated - starting
@@ -389,6 +390,7 @@ def main() -> None:
 
     splash.set_status("Opening the desk")
     window = MainWindow(db_status=db_status)
+    splash.set_progress(100)
     window.show()
     splash.close()
     window.raise_()
