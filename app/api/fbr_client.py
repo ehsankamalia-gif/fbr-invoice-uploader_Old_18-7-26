@@ -318,11 +318,13 @@ class FBRClient:
 
             sale_value = money_float(item.get("sale_value", 0.0))
             tax_charged = money_float(item.get("tax_charged", 0.0))
-            # Further tax stays on the local invoice. It is not part of the FBR line.
+            # Further tax is kept locally as its own figure and is never sent
+            # as FurtherTax. For FBR it is folded into SaleValue (base + further).
             ft = money_float(item.get("further_tax", 0.0))
             total_further = money_float(money(total_further) + money(ft))
-            fbr_line = money_float(money(sale_value) + money(tax_charged) - money(discount))
-            local_line = money_float(money(fbr_line) + money(ft))
+            fbr_sale_value = money_float(money(sale_value) + money(ft))
+            fbr_line = money_float(money(fbr_sale_value) + money(tax_charged) - money(discount))
+            local_line = fbr_line
             line_stored = money_float(item.get("total_amount", 0.0))
             if abs(local_line - line_stored) > 0.01:
                 raise ValueError(
@@ -337,7 +339,7 @@ class FBRClient:
                 "Quantity": round(float(item.get("quantity", 0.0)), 2),
                 "PCTCode": pct_code,
                 "TaxRate": round(float(item.get("tax_rate", 0.0)), 2),
-                "SaleValue": sale_value,
+                "SaleValue": fbr_sale_value,
                 "TotalAmount": fbr_line,
                 "TaxCharged": tax_charged,
                 "Discount": discount,
@@ -428,14 +430,14 @@ class FBRClient:
                 f"item further tax {reported_further_tax:.2f}."
             )
 
-        # FBR's bill is sale + sales tax - discount. Further tax is not sent,
-        # so it is not added to TotalBillAmount. The stored invoice total may
-        # still include it; that local total has to match before we drop it.
+        # Locally further tax is separate. On FBR it is folded into SaleValue,
+        # so TotalSaleValue = base sale + further tax, and TotalBillAmount is
+        # that figure plus sales tax minus discount. FurtherTax is still omitted.
         total_sale = money_float(data.get("total_sale_value", 0.0))
         total_tax = money_float(data.get("total_tax_charged", 0.0))
         total_discount = money_float(total_header_discount)
-        fbr_total = money_float(money(total_sale) + money(total_tax) - money(total_discount))
-        local_total = money_float(money(fbr_total) + money(reported_further_tax))
+        fbr_sale_total = money_float(money(total_sale) + money(reported_further_tax))
+        local_total = money_float(money(fbr_sale_total) + money(total_tax) - money(total_discount))
         stored_total = money_float(data.get("total_amount", 0.0))
         if stored_total > 0 and abs(local_total - stored_total) > 0.01:
             raise ValueError(
@@ -443,7 +445,8 @@ class FBRClient:
                 f"tax {total_tax:.2f} + further tax {reported_further_tax:.2f} - "
                 f"discount {total_discount:.2f} ({local_total:.2f})."
             )
-        final_total = fbr_total
+        total_sale = fbr_sale_total
+        final_total = local_total
 
         # Header InvoiceType must agree with the item(s)' own InvoiceType -
         # mirror the first item's already-resolved value (user's per-invoice

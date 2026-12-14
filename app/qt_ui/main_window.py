@@ -4809,7 +4809,9 @@ class MainWindow(QMainWindow):
         self.invoice_total_spin.setToolTip("Amount + sales tax + further tax. Further tax is kept on this invoice and is not sent to FBR.")
         group3_layout.addWidget(self.invoice_total_spin, 2, 3)
 
-        self.invoice_bill_formula_label = QLabel("Bill sent to FBR = Amount + Sales tax. Further tax stays on this invoice.")
+        self.invoice_bill_formula_label = QLabel(
+            "Bill sent to FBR = (Amount + Further tax) + Sales tax. Further tax is added into the amount on FBR, not sent as its own field."
+        )
         self.invoice_bill_formula_label.setStyleSheet("color: #5c6b7a; font-size: 12px;")
         group3_layout.addWidget(self.invoice_bill_formula_label, 3, 0, 1, 2)
 
@@ -7713,156 +7715,330 @@ class MainWindow(QMainWindow):
                 db.close()
 
     def _create_prices_page(self) -> QWidget:
-        page = QWidget(self)
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(30, 30, 30, 30)
-        layout.setSpacing(25)
+        from app.qt_ui.icons import icon as load_icon
 
-        # Style inherited from Reports page but applied locally for consistency
+        page = QWidget(self)
+        page.setObjectName("pricesPage")
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(28, 24, 28, 24)
+        layout.setSpacing(18)
+
         page.setStyleSheet("""
-            QWidget { background-color: #f8f9fa; }
-            QLabel#pageHeader { font-size: 26px; font-weight: bold; color: #2c3e50; }
-            QFrame#filterCard { background-color: white; border: 1px solid #e0e0e0; border-radius: 12px; }
-            QLabel.filterLabel { color: #7f8c8d; font-weight: bold; font-size: 11px; text-transform: uppercase; letter-spacing: 1px; }
-            QLineEdit, QComboBox { padding: 10px 15px; border: 1px solid #dee2e6; border-radius: 8px; background-color: #ffffff; font-size: 13px; }
-            QPushButton#primaryButton { background-color: #3498db; color: white; border: none; border-radius: 8px; font-weight: bold; padding: 10px 20px; }
-            QPushButton#primaryButton:hover { background-color: #2980b9; }
-            QTableView { 
-                background-color: white; 
-                border: 1px solid #e0e0e0; 
-                border-radius: 12px; 
-                gridline-color: #e0e0e0; 
-                alternate-background-color: #fafafa;
-                selection-background-color: #e3f2fd;
-                selection-color: #1976d2;
+            QWidget#pricesPage { background-color: #f3f5f8; }
+            QLabel#pageHeader { font-size: 24px; font-weight: 700; color: #122033; background: transparent; }
+            QLabel#pageSubtitle { font-size: 13px; color: #5c6b7a; background: transparent; }
+            QLabel#pricesCountBadge {
+                background-color: #122033;
+                color: #f6f1e7;
+                border: 1px solid #c4a36a;
+                border-radius: 14px;
+                padding: 6px 14px;
+                font-size: 12px;
+                font-weight: 600;
+            }
+            QFrame#filterCard {
+                background-color: #ffffff;
+                border: 1px solid #e4e0d6;
+                border-radius: 12px;
+            }
+            QLabel.filterLabel {
+                color: #5c6b7a;
+                font-weight: 700;
+                font-size: 11px;
+                text-transform: uppercase;
+                letter-spacing: 0.8px;
+                background: transparent;
+            }
+            QFrame#filterCard QLineEdit, QFrame#filterCard QComboBox {
+                padding: 8px 12px;
+                border: 1px solid #d5dce4;
+                border-radius: 8px;
+                background-color: #ffffff;
+                color: #122033;
+                font-size: 13px;
+                min-height: 20px;
+            }
+            QFrame#filterCard QLineEdit:focus, QFrame#filterCard QComboBox:focus {
+                border: 1px solid #122033;
+            }
+            QFrame#pricesTableCard {
+                background-color: #ffffff;
+                border: 1px solid #dfe4ea;
+                border-radius: 12px;
+            }
+            QTableView#pricesTableView {
+                background-color: #ffffff;
+                border: none;
+                border-top-left-radius: 11px;
+                border-top-right-radius: 11px;
+                alternate-background-color: #f9fafc;
+                selection-background-color: #e6eef8;
+                selection-color: #122033;
+                font-size: 13px;
                 outline: none;
             }
-            QTableView::item {
-                padding: 12px;
-                border-bottom: 1px solid #e9ecef;
-                border-right: 1px solid #e9ecef;
-            }
-            QTableView::item:hover {
-                background-color: #f1f8ff;
-            }
-            QHeaderView::section { 
-                background-color: #f8f9fa; 
-                color: #5a6268; 
-                padding: 12px; 
-                font-weight: bold; 
-                text-transform: uppercase; 
-                font-size: 11px; 
+            QTableView#pricesTableView::item {
+                padding: 0px 14px;
                 border: none;
-                border-right: 1px solid #e9ecef;
-                border-bottom: 2px solid #e9ecef; 
+                border-bottom: 1px solid #eef1f5;
             }
+            QTableView#pricesTableView::item:hover {
+                background-color: #f7f3ea;
+            }
+            QTableView#pricesTableView::item:selected {
+                background-color: #e6eef8;
+                color: #122033;
+            }
+            QTableView#pricesTableView QHeaderView::section {
+                background-color: #122033;
+                color: #f6f1e7;
+                padding: 12px 14px;
+                font-weight: 700;
+                text-transform: uppercase;
+                font-size: 11px;
+                letter-spacing: 0.7px;
+                border: none;
+                border-right: 1px solid rgba(255, 255, 255, 0.08);
+                border-bottom: 2px solid #c4a36a;
+            }
+            QTableView#pricesTableView QHeaderView::section:hover {
+                background-color: #1b2f49;
+            }
+            QFrame#pricesTableFooter {
+                background-color: #f8fafc;
+                border: none;
+                border-top: 1px solid #e6eaf0;
+                border-bottom-left-radius: 11px;
+                border-bottom-right-radius: 11px;
+            }
+            QPushButton.pricesSecondaryBtn {
+                background-color: #ffffff;
+                color: #122033;
+                border: 1px solid #d5dce4;
+                border-radius: 8px;
+                font-weight: 600;
+                font-size: 13px;
+                padding: 9px 16px;
+            }
+            QPushButton.pricesSecondaryBtn:hover {
+                background-color: #f6f3ec;
+                border-color: #c4a36a;
+            }
+            QPushButton#pricesAddBtn {
+                background-color: #1e7e4c;
+                color: #ffffff;
+                border: none;
+                border-radius: 8px;
+                font-weight: 600;
+                font-size: 13px;
+                padding: 9px 18px;
+            }
+            QPushButton#pricesAddBtn:hover { background-color: #17663d; }
+            QPushButton#pricesEditBtn {
+                background-color: #1f4068;
+                color: #ffffff;
+                border: none;
+                border-radius: 8px;
+                font-weight: 600;
+                font-size: 13px;
+                padding: 9px 18px;
+            }
+            QPushButton#pricesEditBtn:hover { background-color: #163050; }
+            QPushButton#pricesDeleteBtn {
+                background-color: #c0392b;
+                color: #ffffff;
+                border: none;
+                border-radius: 8px;
+                font-weight: 600;
+                font-size: 13px;
+                padding: 9px 18px;
+            }
+            QPushButton#pricesDeleteBtn:hover { background-color: #a93226; }
         """)
 
         # Header
         header_widget = QWidget()
+        header_widget.setObjectName("pricesHeader")
+        header_widget.setStyleSheet("QWidget#pricesHeader { background: transparent; }")
         header_layout = QHBoxLayout(header_widget)
         header_layout.setContentsMargins(0, 0, 0, 0)
-        
+
         header_v_box = QVBoxLayout()
+        header_v_box.setSpacing(4)
         header = QLabel("Motorcycle Price List")
         header.setObjectName("pageHeader")
         header_v_box.addWidget(header)
-        
+
         header_subtitle = QLabel("Configure and manage base prices and tax structures for each model.")
-        header_subtitle.setStyleSheet("color: #7f8c8d; font-size: 13px;")
+        header_subtitle.setObjectName("pageSubtitle")
         header_v_box.addWidget(header_subtitle)
-        
+
         header_layout.addLayout(header_v_box)
         header_layout.addStretch(1)
+
+        self.prices_count_badge = QLabel("0 Active Models")
+        self.prices_count_badge.setObjectName("pricesCountBadge")
+        header_layout.addWidget(self.prices_count_badge, 0, Qt.AlignmentFlag.AlignVCenter)
         layout.addWidget(header_widget)
 
         # Filter Card
         filter_card = QFrame()
         filter_card.setObjectName("filterCard")
         filter_layout = QHBoxLayout(filter_card)
-        filter_layout.setContentsMargins(25, 20, 25, 20)
-        filter_layout.setSpacing(25)
+        filter_layout.setContentsMargins(20, 16, 20, 16)
+        filter_layout.setSpacing(16)
 
-        # Search Group
         search_box = QVBoxLayout()
-        search_box.setSpacing(8)
-        search_lbl = QLabel("Search Models")
+        search_box.setSpacing(6)
+        search_lbl = QLabel("Search Models or Colors")
         search_lbl.setProperty("class", "filterLabel")
         search_box.addWidget(search_lbl)
         self.prices_search_input = QLineEdit()
-        self.prices_search_input.setPlaceholderText("Model name...")
-        self.prices_search_input.setFixedWidth(300)
+        self.prices_search_input.setPlaceholderText("Model name or color (e.g. CD70, BLACK)...")
+        self.prices_search_input.setClearButtonEnabled(True)
+        self.prices_search_input.setMinimumWidth(320)
         self.prices_search_input.textChanged.connect(self._reload_prices)
         search_box.addWidget(self.prices_search_input)
         filter_layout.addLayout(search_box)
 
+        color_box = QVBoxLayout()
+        color_box.setSpacing(6)
+        color_lbl = QLabel("Color Filter")
+        color_lbl.setProperty("class", "filterLabel")
+        color_box.addWidget(color_lbl)
+        self.prices_color_filter = QComboBox()
+        self.prices_color_filter.addItem("All Colors")
+        self.prices_color_filter.setMinimumWidth(160)
+        self.prices_color_filter.currentTextChanged.connect(self._reload_prices)
+        color_box.addWidget(self.prices_color_filter)
+        filter_layout.addLayout(color_box)
+
         filter_layout.addStretch(1)
-        
-        refresh_btn = QPushButton("↻ Reload")
-        refresh_btn.setStyleSheet("background-color: white; color: #2c3e50; border: 1px solid #dee2e6; border-radius: 8px; font-weight: bold; padding: 10px 20px;")
+
+        clear_btn = QPushButton("Clear Filters")
+        clear_btn.setProperty("class", "pricesSecondaryBtn")
+        clear_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        clear_btn.clicked.connect(self._clear_price_filters)
+        filter_layout.addWidget(clear_btn, 0, Qt.AlignmentFlag.AlignBottom)
+
+        refresh_btn = QPushButton(" Reload")
+        refresh_btn.setIcon(load_icon("fa5s.sync-alt", "#122033"))
+        refresh_btn.setIconSize(QSize(13, 13))
+        refresh_btn.setProperty("class", "pricesSecondaryBtn")
         refresh_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         refresh_btn.clicked.connect(self._reload_prices)
         filter_layout.addWidget(refresh_btn, 0, Qt.AlignmentFlag.AlignBottom)
-        
+
         layout.addWidget(filter_card)
 
         # Table Section
         table_container = QFrame()
-        table_container.setStyleSheet("background-color: white; border: 1px solid #e0e0e0; border-radius: 12px;")
+        table_container.setObjectName("pricesTableCard")
         table_layout = QVBoxLayout(table_container)
-        table_layout.setContentsMargins(1, 1, 1, 1)
+        table_layout.setContentsMargins(0, 0, 0, 0)
+        table_layout.setSpacing(0)
 
         self.prices_table_model = PricesTableModel()
         self.prices_table_view = QTableView()
+        self.prices_table_view.setObjectName("pricesTableView")
         self.prices_table_view.setModel(self.prices_table_model)
         self.prices_table_view.setSelectionBehavior(QTableView.SelectionBehavior.SelectRows)
         self.prices_table_view.setSelectionMode(QTableView.SelectionMode.SingleSelection)
         self.prices_table_view.setAlternatingRowColors(True)
-        self.prices_table_view.setShowGrid(True)
-        self.prices_table_view.setGridStyle(Qt.PenStyle.SolidLine)
+        self.prices_table_view.setShowGrid(False)
+        self.prices_table_view.setWordWrap(False)
+        self.prices_table_view.setTextElideMode(Qt.TextElideMode.ElideRight)
+        self.prices_table_view.setSortingEnabled(True)
+        self.prices_table_view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.prices_table_view.customContextMenuRequested.connect(self._show_price_context_menu)
         self.prices_table_view.doubleClicked.connect(self._on_price_row_double_clicked)
-        
-        # Resizable Columns
-        self.prices_table_view.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
-        self.prices_table_view.horizontalHeader().setStretchLastSection(True)
-        self.prices_table_view.horizontalHeader().setMinimumSectionSize(80)
-        self.prices_table_view.verticalHeader().setVisible(False)
-        
-        table_layout.addWidget(self.prices_table_view)
+
+        # Balanced column widths so Model Name & Color never clip and Effective Date doesn't waste half the table
+        h_header = self.prices_table_view.horizontalHeader()
+        h_header.setStretchLastSection(False)
+        h_header.setHighlightSections(False)
+        h_header.setSortIndicatorShown(True)
+        h_header.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        h_header.setMinimumSectionSize(110)
+        h_header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        h_header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        for col_idx, col_width in ((2, 138), (3, 128), (4, 134), (5, 146), (6, 140)):
+            h_header.setSectionResizeMode(col_idx, QHeaderView.ResizeMode.Interactive)
+            self.prices_table_view.setColumnWidth(col_idx, col_width)
+
+        v_header = self.prices_table_view.verticalHeader()
+        v_header.setVisible(False)
+        v_header.setDefaultSectionSize(44)
+        v_header.setMinimumSectionSize(40)
+
+        table_layout.addWidget(self.prices_table_view, 1)
+
+        # Table Footer Strip
+        footer = QFrame()
+        footer.setObjectName("pricesTableFooter")
+        footer_layout = QHBoxLayout(footer)
+        footer_layout.setContentsMargins(16, 9, 16, 9)
+        footer_layout.setSpacing(20)
+
+        self.prices_footer_status = QLabel("Showing 0 models")
+        self.prices_footer_status.setStyleSheet("color: #334155; font-size: 12px; font-weight: 600; background: transparent;")
+        footer_layout.addWidget(self.prices_footer_status)
+
+        footer_layout.addStretch(1)
+
+        self.prices_footer_range = QLabel("")
+        self.prices_footer_range.setStyleSheet("color: #5c6b7a; font-size: 12px; background: transparent;")
+        footer_layout.addWidget(self.prices_footer_range)
+
+        hint_lbl = QLabel("Click headers to sort  |  Double-click to edit  |  Right-click for actions")
+        hint_lbl.setStyleSheet("color: #7b8794; font-size: 11px; background: transparent;")
+        footer_layout.addWidget(hint_lbl)
+
+        table_layout.addWidget(footer)
         layout.addWidget(table_container, 1)
 
         # Action Buttons
         action_bar = QHBoxLayout()
-        action_bar.setSpacing(15)
-        
-        add_btn = QPushButton("+ New Price")
-        add_btn.setStyleSheet("background-color: #27ae60; color: white; border: none; font-weight: bold; padding: 10px 20px; border-radius: 8px;")
-        add_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        add_btn.clicked.connect(self._on_add_price_clicked)
+        action_bar.setSpacing(12)
 
-        edit_btn = QPushButton("✎ Edit Price")
-        edit_btn.setStyleSheet("background-color: #3498db; color: white; border: none; font-weight: bold; padding: 10px 20px; border-radius: 8px;")
-        edit_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        edit_btn.clicked.connect(self._on_edit_price_clicked)
-        
-        delete_btn = QPushButton("🗑 Delete Price")
-        delete_btn.setStyleSheet("background-color: #e74c3c; color: white; border: none; font-weight: bold; padding: 10px 20px; border-radius: 8px;")
-        delete_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        delete_btn.clicked.connect(self._on_delete_price_clicked)
-
-        export_btn = QPushButton("⬇ Export to Excel")
-        export_btn.setStyleSheet("background-color: white; color: #2c3e50; border: 1px solid #dee2e6; font-weight: bold; padding: 10px 20px; border-radius: 8px;")
+        export_btn = QPushButton(" Export to Excel")
+        export_btn.setIcon(load_icon("fa5s.download", "#122033"))
+        export_btn.setIconSize(QSize(13, 13))
+        export_btn.setProperty("class", "pricesSecondaryBtn")
         export_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         export_btn.clicked.connect(self._on_export_prices_clicked)
 
-        import_btn = QPushButton("⬆ Import from Excel")
-        import_btn.setStyleSheet("background-color: white; color: #2c3e50; border: 1px solid #dee2e6; font-weight: bold; padding: 10px 20px; border-radius: 8px;")
+        import_btn = QPushButton(" Import from Excel")
+        import_btn.setIcon(load_icon("fa5s.upload", "#122033"))
+        import_btn.setIconSize(QSize(13, 13))
+        import_btn.setProperty("class", "pricesSecondaryBtn")
         import_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         import_btn.clicked.connect(self._on_import_prices_clicked)
 
-        action_bar.addStretch(1)
+        add_btn = QPushButton(" New Price")
+        add_btn.setObjectName("pricesAddBtn")
+        add_btn.setIcon(load_icon("fa5s.plus", "#ffffff"))
+        add_btn.setIconSize(QSize(12, 12))
+        add_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        add_btn.clicked.connect(self._on_add_price_clicked)
+
+        edit_btn = QPushButton(" Edit Price")
+        edit_btn.setObjectName("pricesEditBtn")
+        edit_btn.setIcon(load_icon("fa5s.pen", "#ffffff"))
+        edit_btn.setIconSize(QSize(12, 12))
+        edit_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        edit_btn.clicked.connect(self._on_edit_price_clicked)
+
+        delete_btn = QPushButton(" Delete Price")
+        delete_btn.setObjectName("pricesDeleteBtn")
+        delete_btn.setIcon(load_icon("fa5s.trash-alt", "#ffffff"))
+        delete_btn.setIconSize(QSize(12, 12))
+        delete_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        delete_btn.clicked.connect(self._on_delete_price_clicked)
+
         action_bar.addWidget(export_btn)
         action_bar.addWidget(import_btn)
+        action_bar.addStretch(1)
         action_bar.addWidget(add_btn)
         action_bar.addWidget(edit_btn)
         action_bar.addWidget(delete_btn)
@@ -7872,34 +8048,113 @@ class MainWindow(QMainWindow):
 
         return page
 
+    def _clear_price_filters(self) -> None:
+        if hasattr(self, "prices_search_input"):
+            self.prices_search_input.blockSignals(True)
+            self.prices_search_input.clear()
+            self.prices_search_input.blockSignals(False)
+        if hasattr(self, "prices_color_filter"):
+            self.prices_color_filter.blockSignals(True)
+            self.prices_color_filter.setCurrentIndex(0)
+            self.prices_color_filter.blockSignals(False)
+        self._reload_prices()
+
+    def _show_price_context_menu(self, pos: QPoint) -> None:
+        index = self.prices_table_view.indexAt(pos)
+        if not index.isValid():
+            return
+        self.prices_table_view.selectRow(index.row())
+        row_data = self.prices_table_model._rows[index.row()]
+
+        menu = QMenu(self)
+        menu.setStyleSheet("""
+            QMenu {
+                background-color: #ffffff;
+                border: 1px solid #d5dce4;
+                border-radius: 8px;
+                padding: 4px;
+                color: #122033;
+                font-size: 13px;
+            }
+            QMenu::item {
+                padding: 7px 20px 7px 14px;
+                border-radius: 5px;
+            }
+            QMenu::item:selected {
+                background-color: #f3ead6;
+                color: #122033;
+            }
+            QMenu::separator {
+                height: 1px;
+                background: #e6eaf0;
+                margin: 4px 8px;
+            }
+        """)
+        edit_act = menu.addAction("Edit Price")
+        copy_act = menu.addAction("Copy Price Summary")
+        new_act = menu.addAction("New Price")
+        menu.addSeparator()
+        del_act = menu.addAction("Delete Price")
+
+        chosen = menu.exec(self.prices_table_view.viewport().mapToGlobal(pos))
+        if chosen == edit_act:
+            self._on_edit_price_clicked()
+        elif chosen == copy_act:
+            eff = row_data.effective_date.strftime("%Y-%m-%d") if row_data.effective_date else "N/A"
+            color_part = f" ({row_data.color})" if row_data.color else ""
+            summary = (
+                f"{row_data.model}{color_part} | "
+                f"Base: Rs. {row_data.base_price:,.2f} | "
+                f"Sales Tax: Rs. {row_data.tax:,.2f} | "
+                f"Further Tax: Rs. {row_data.levy:,.2f} | "
+                f"Total: Rs. {row_data.total:,.2f} | "
+                f"Effective: {eff}"
+            )
+            clipboard = QApplication.clipboard()
+            if clipboard is not None:
+                clipboard.setText(summary)
+            if hasattr(self, "prices_footer_status"):
+                self.prices_footer_status.setText(f"Copied price summary for {row_data.model}")
+        elif chosen == new_act:
+            self._on_add_price_clicked()
+        elif chosen == del_act:
+            self._on_delete_price_clicked()
+
     def _reload_prices(self) -> None:
-        search = self.prices_search_input.text().strip() if hasattr(self, "prices_search_input") else ""
+        search = self.prices_search_input.text().strip().lower() if hasattr(self, "prices_search_input") else ""
+        selected_color = (
+            self.prices_color_filter.currentText().strip().upper()
+            if hasattr(self, "prices_color_filter")
+            else "ALL COLORS"
+        )
 
         db = SessionLocal()
-        data: List[PriceRow] = []
+        all_rows: List[PriceRow] = []
+        color_options: set[str] = set()
         try:
             from app.db.models import Price, ProductModel
-            query = db.query(Price).join(ProductModel).filter(Price.expiration_date.is_(None))
-            
-            if search:
-                value = f"%{search}%"
-                query = query.filter(ProductModel.model_name.ilike(value))
-
-            rows = query.order_by(ProductModel.model_name, Price.id).all()
+            rows = (
+                db.query(Price)
+                .join(ProductModel)
+                .filter(Price.expiration_date.is_(None))
+                .order_by(ProductModel.model_name, Price.id)
+                .all()
+            )
 
             for p in rows:
                 color = ""
+                parts: List[str] = []
                 opt = getattr(p, "optional_features", None)
                 if opt and isinstance(opt, dict):
                     raw = opt.get("colors") or opt.get("color") or ""
                     raw_str = str(raw or "")
-                    parts: List[str] = []
                     for part in raw_str.split(","):
                         value = re.sub(r"[^A-Za-z]", "", (part or "")).upper()
                         if value and value not in parts:
                             parts.append(value)
                     color = ", ".join(parts) if parts else ""
-                data.append(
+                    color_options.update(parts)
+                all_rows.append(
                     PriceRow(
                         id=p.id,
                         model=p.product_model.model_name,
@@ -7916,7 +8171,49 @@ class MainWindow(QMainWindow):
         finally:
             db.close()
 
+        # Refresh color filter choices without losing the user's current pick
+        if hasattr(self, "prices_color_filter"):
+            current = self.prices_color_filter.currentText()
+            items = ["All Colors"] + sorted(color_options)
+            existing = [self.prices_color_filter.itemText(i) for i in range(self.prices_color_filter.count())]
+            if items != existing:
+                self.prices_color_filter.blockSignals(True)
+                self.prices_color_filter.clear()
+                self.prices_color_filter.addItems(items)
+                idx = self.prices_color_filter.findText(current)
+                self.prices_color_filter.setCurrentIndex(idx if idx >= 0 else 0)
+                self.prices_color_filter.blockSignals(False)
+                selected_color = self.prices_color_filter.currentText().strip().upper()
+
+        data: List[PriceRow] = []
+        for r in all_rows:
+            if search and search not in (r.model or "").lower() and search not in (r.color or "").lower():
+                continue
+            if selected_color and selected_color != "ALL COLORS":
+                row_colors = [c.strip().upper() for c in (r.color or "").split(",") if c.strip()]
+                if selected_color not in row_colors:
+                    continue
+            data.append(r)
+
         self.prices_table_model.update_rows(data)
+
+        total_all = len(all_rows)
+        shown = len(data)
+        if hasattr(self, "prices_count_badge"):
+            noun = "Model" if total_all == 1 else "Models"
+            self.prices_count_badge.setText(f"{total_all} Active {noun}")
+        if hasattr(self, "prices_footer_status"):
+            if shown == total_all:
+                self.prices_footer_status.setText(f"Showing {shown} active {'model' if shown == 1 else 'models'}")
+            else:
+                self.prices_footer_status.setText(f"Showing {shown} of {total_all} active models")
+        if hasattr(self, "prices_footer_range"):
+            if data:
+                low = min(r.total for r in data)
+                high = max(r.total for r in data)
+                self.prices_footer_range.setText(f"Total Price Range: Rs. {low:,.0f} – Rs. {high:,.0f}")
+            else:
+                self.prices_footer_range.setText("")
 
     def _on_price_row_double_clicked(self, index: QModelIndex) -> None:
         if not index.isValid():
@@ -9874,148 +10171,347 @@ class MainWindow(QMainWindow):
             logger.error(f"Authority letter print failed: {e}", exc_info=True)
             self._show_error("Print Error", f"Failed to generate authority letter: {e}")
 
-    def _create_customers_page(self) -> QWidget:
-        page = QWidget(self)
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(30, 30, 30, 30)
-        layout.setSpacing(25)
-
-        # High-end Professional Style for Customer Directory
-        page.setStyleSheet("""
-            QWidget { background-color: #f8f9fa; }
-            QLabel#pageHeader { font-size: 26px; font-weight: bold; color: #2c3e50; }
-            QFrame#filterCard { background-color: white; border: 1px solid #e0e0e0; border-radius: 12px; }
-            QLabel.filterLabel { color: #7f8c8d; font-weight: bold; font-size: 11px; text-transform: uppercase; letter-spacing: 1px; }
-            QLineEdit, QComboBox { padding: 10px 15px; border: 1px solid #dee2e6; border-radius: 8px; background-color: #ffffff; font-size: 13px; }
-            QPushButton#primaryButton { background-color: #3498db; color: white; border: none; border-radius: 8px; font-weight: bold; padding: 10px 20px; }
-            QPushButton#primaryButton:hover { background-color: #2980b9; }
-            QTableView { 
-                background-color: white; 
-                border: 1px solid #e0e0e0; 
-                border-radius: 12px; 
-                gridline-color: #f1f1f1; 
-                alternate-background-color: #fafafa;
-                selection-background-color: #e3f2fd;
-                selection-color: #1976d2;
+    def _directory_page_stylesheet(self, page_id: str, table_id: str) -> str:
+        """Shared navy/brass look for Customer Directory and Dealer Network."""
+        return f"""
+            QWidget#{page_id} {{ background-color: #f3f5f8; }}
+            QLabel#pageHeader {{ font-size: 24px; font-weight: 700; color: #122033; background: transparent; }}
+            QLabel#pageSubtitle {{ font-size: 13px; color: #5c6b7a; background: transparent; }}
+            QLabel#directoryCountBadge {{
+                background-color: #122033;
+                color: #f6f1e7;
+                border: 1px solid #c4a36a;
+                border-radius: 14px;
+                padding: 6px 14px;
+                font-size: 12px;
+                font-weight: 600;
+            }}
+            QFrame#filterCard {{
+                background-color: #ffffff;
+                border: 1px solid #e4e0d6;
+                border-radius: 12px;
+            }}
+            QLabel.filterLabel {{
+                color: #5c6b7a;
+                font-weight: 700;
+                font-size: 11px;
+                text-transform: uppercase;
+                letter-spacing: 0.8px;
+                background: transparent;
+            }}
+            QFrame#filterCard QLineEdit, QFrame#filterCard QComboBox {{
+                padding: 8px 12px;
+                border: 1px solid #d5dce4;
+                border-radius: 8px;
+                background-color: #ffffff;
+                color: #122033;
+                font-size: 13px;
+                min-height: 20px;
+            }}
+            QFrame#filterCard QLineEdit:focus, QFrame#filterCard QComboBox:focus {{
+                border: 1px solid #122033;
+            }}
+            QFrame#directoryTableCard {{
+                background-color: #ffffff;
+                border: 1px solid #dfe4ea;
+                border-radius: 12px;
+            }}
+            QTableView#{table_id} {{
+                background-color: #ffffff;
+                border: none;
+                border-top-left-radius: 11px;
+                border-top-right-radius: 11px;
+                alternate-background-color: #f9fafc;
+                selection-background-color: #e6eef8;
+                selection-color: #122033;
+                font-size: 13px;
                 outline: none;
-            }
-            QTableView::item {
-                padding: 12px;
-                border-bottom: 1px solid #f8f9fa;
-            }
-            QTableView::item:hover {
-                background-color: #f1f8ff;
-            }
-            QHeaderView::section { 
-                background-color: #f8f9fa; 
-                color: #5a6268; 
-                padding: 15px; 
-                font-weight: bold; 
-                text-transform: uppercase; 
-                font-size: 11px; 
-                border: none; 
-                border-bottom: 2px solid #e9ecef; 
-            }
-        """)
+            }}
+            QTableView#{table_id}::item {{
+                padding: 0px 14px;
+                border: none;
+                border-bottom: 1px solid #eef1f5;
+            }}
+            QTableView#{table_id}::item:hover {{
+                background-color: #f7f3ea;
+            }}
+            QTableView#{table_id}::item:selected {{
+                background-color: #e6eef8;
+                color: #122033;
+            }}
+            QTableView#{table_id} QHeaderView::section {{
+                background-color: #122033;
+                color: #f6f1e7;
+                padding: 12px 14px;
+                font-weight: 700;
+                text-transform: uppercase;
+                font-size: 11px;
+                letter-spacing: 0.7px;
+                border: none;
+                border-right: 1px solid rgba(255, 255, 255, 0.08);
+                border-bottom: 2px solid #c4a36a;
+            }}
+            QTableView#{table_id} QHeaderView::section:hover {{
+                background-color: #1b2f49;
+            }}
+            QFrame#directoryTableFooter {{
+                background-color: #f8fafc;
+                border: none;
+                border-top: 1px solid #e6eaf0;
+                border-bottom-left-radius: 11px;
+                border-bottom-right-radius: 11px;
+            }}
+            QPushButton.directorySecondaryBtn {{
+                background-color: #ffffff;
+                color: #122033;
+                border: 1px solid #d5dce4;
+                border-radius: 8px;
+                font-weight: 600;
+                font-size: 13px;
+                padding: 9px 16px;
+            }}
+            QPushButton.directorySecondaryBtn:hover {{
+                background-color: #f6f3ec;
+                border-color: #c4a36a;
+            }}
+            QPushButton#directoryAddBtn {{
+                background-color: #1e7e4c;
+                color: #ffffff;
+                border: none;
+                border-radius: 8px;
+                font-weight: 600;
+                font-size: 13px;
+                padding: 9px 18px;
+            }}
+            QPushButton#directoryAddBtn:hover {{ background-color: #17663d; }}
+            QPushButton#directoryEditBtn {{
+                background-color: #1f4068;
+                color: #ffffff;
+                border: none;
+                border-radius: 8px;
+                font-weight: 600;
+                font-size: 13px;
+                padding: 9px 18px;
+            }}
+            QPushButton#directoryEditBtn:hover {{ background-color: #163050; }}
+            QPushButton#directoryConvertBtn {{
+                background-color: #5b3d8c;
+                color: #ffffff;
+                border: none;
+                border-radius: 8px;
+                font-weight: 600;
+                font-size: 13px;
+                padding: 9px 18px;
+            }}
+            QPushButton#directoryConvertBtn:hover {{ background-color: #4a3173; }}
+            QPushButton#directoryConvertBtn:disabled {{
+                background-color: #9a8bb5;
+                color: #f4f0fa;
+            }}
+            QPushButton#directoryDeleteBtn {{
+                background-color: #c0392b;
+                color: #ffffff;
+                border: none;
+                border-radius: 8px;
+                font-weight: 600;
+                font-size: 13px;
+                padding: 9px 18px;
+            }}
+            QPushButton#directoryDeleteBtn:hover {{ background-color: #a93226; }}
+        """
 
-        # Header
+    def _directory_menu_stylesheet(self) -> str:
+        return """
+            QMenu {
+                background-color: #ffffff;
+                border: 1px solid #d5dce4;
+                border-radius: 8px;
+                padding: 4px;
+                color: #122033;
+                font-size: 13px;
+            }
+            QMenu::item {
+                padding: 7px 20px 7px 14px;
+                border-radius: 5px;
+            }
+            QMenu::item:selected {
+                background-color: #f3ead6;
+                color: #122033;
+            }
+            QMenu::separator {
+                height: 1px;
+                background: #e6eaf0;
+                margin: 4px 8px;
+            }
+        """
+
+    def _create_customers_page(self) -> QWidget:
+        from app.qt_ui.icons import icon as load_icon
+
+        page = QWidget(self)
+        page.setObjectName("customersPage")
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(28, 24, 28, 24)
+        layout.setSpacing(18)
+        page.setStyleSheet(self._directory_page_stylesheet("customersPage", "customersTableView"))
+
         header_widget = QWidget()
+        header_widget.setObjectName("customersHeader")
+        header_widget.setStyleSheet("QWidget#customersHeader { background: transparent; }")
         header_layout = QHBoxLayout(header_widget)
         header_layout.setContentsMargins(0, 0, 0, 0)
-        
+
         header_v_box = QVBoxLayout()
+        header_v_box.setSpacing(4)
         header = QLabel("Customer Directory")
         header.setObjectName("pageHeader")
         header_v_box.addWidget(header)
-        
         header_subtitle = QLabel("Manage your customer information and sale history records.")
-        header_subtitle.setStyleSheet("color: #7f8c8d; font-size: 13px;")
+        header_subtitle.setObjectName("pageSubtitle")
         header_v_box.addWidget(header_subtitle)
-        
         header_layout.addLayout(header_v_box)
         header_layout.addStretch(1)
+
+        self.customers_count_badge = QLabel("0 Customers")
+        self.customers_count_badge.setObjectName("directoryCountBadge")
+        header_layout.addWidget(self.customers_count_badge, 0, Qt.AlignmentFlag.AlignVCenter)
         layout.addWidget(header_widget)
 
-        # Filter Card
         filter_card = QFrame()
         filter_card.setObjectName("filterCard")
         filter_layout = QHBoxLayout(filter_card)
-        filter_layout.setContentsMargins(25, 20, 25, 20)
-        filter_layout.setSpacing(25)
+        filter_layout.setContentsMargins(20, 16, 20, 16)
+        filter_layout.setSpacing(16)
 
-        # Search Group
         search_box = QVBoxLayout()
-        search_box.setSpacing(8)
+        search_box.setSpacing(6)
         search_lbl = QLabel("Search Customers")
         search_lbl.setProperty("class", "filterLabel")
         search_box.addWidget(search_lbl)
         self.customers_search_input = QLineEdit()
-        self.customers_search_input.setPlaceholderText("Name, CNIC or phone")
-        self.customers_search_input.setFixedWidth(300)
+        self.customers_search_input.setPlaceholderText("Name, father, CNIC, phone, address or NTN")
+        self.customers_search_input.setClearButtonEnabled(True)
+        self.customers_search_input.setMinimumWidth(320)
         self.customers_search_input.textChanged.connect(self._reload_customers)
         search_box.addWidget(self.customers_search_input)
-        filter_layout.addLayout(search_box)
+        filter_layout.addLayout(search_box, 2)
+
+        type_box = QVBoxLayout()
+        type_box.setSpacing(6)
+        type_lbl = QLabel("Party Type")
+        type_lbl.setProperty("class", "filterLabel")
+        type_box.addWidget(type_lbl)
+        self.customers_type_filter = QComboBox()
+        self.customers_type_filter.addItems(["All Types", "Customer", "Dealer", "Customer (converted)"])
+        self.customers_type_filter.setMinimumWidth(180)
+        self.customers_type_filter.currentTextChanged.connect(self._reload_customers)
+        type_box.addWidget(self.customers_type_filter)
+        filter_layout.addLayout(type_box)
 
         filter_layout.addStretch(1)
-        
-        refresh_btn = QPushButton("↻ Reload")
-        refresh_btn.setStyleSheet("background-color: white; color: #2c3e50; border: 1px solid #dee2e6; border-radius: 8px; font-weight: bold; padding: 10px 20px;")
+
+        clear_btn = QPushButton("Clear Filters")
+        clear_btn.setProperty("class", "directorySecondaryBtn")
+        clear_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        clear_btn.clicked.connect(self._clear_customer_filters)
+        filter_layout.addWidget(clear_btn, 0, Qt.AlignmentFlag.AlignBottom)
+
+        refresh_btn = QPushButton(" Reload")
+        refresh_btn.setIcon(load_icon("fa5s.sync-alt", "#122033"))
+        refresh_btn.setIconSize(QSize(13, 13))
+        refresh_btn.setProperty("class", "directorySecondaryBtn")
         refresh_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         refresh_btn.clicked.connect(self._reload_customers)
         filter_layout.addWidget(refresh_btn, 0, Qt.AlignmentFlag.AlignBottom)
-        
         layout.addWidget(filter_card)
 
-        # Table Section
         table_container = QFrame()
-        table_container.setStyleSheet("background-color: white; border: 1px solid #e0e0e0; border-radius: 12px;")
+        table_container.setObjectName("directoryTableCard")
         table_layout = QVBoxLayout(table_container)
-        table_layout.setContentsMargins(1, 1, 1, 1)
+        table_layout.setContentsMargins(0, 0, 0, 0)
+        table_layout.setSpacing(0)
 
         self.customers_table_model = CustomersTableModel()
         self.customers_table_view = QTableView()
+        self.customers_table_view.setObjectName("customersTableView")
         self.customers_table_view.setModel(self.customers_table_model)
         self.customers_table_view.setSelectionBehavior(QTableView.SelectionBehavior.SelectRows)
         self.customers_table_view.setSelectionMode(QTableView.SelectionMode.SingleSelection)
         self.customers_table_view.setAlternatingRowColors(True)
         self.customers_table_view.setShowGrid(False)
+        self.customers_table_view.setWordWrap(False)
+        self.customers_table_view.setTextElideMode(Qt.TextElideMode.ElideRight)
+        self.customers_table_view.setSortingEnabled(True)
+        self.customers_table_view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.customers_table_view.customContextMenuRequested.connect(self._show_customer_context_menu)
         self.customers_table_view.doubleClicked.connect(self._on_customer_row_double_clicked)
-        # Install Auto Scroll Manager
         self.customers_table_auto_scroll = AutoScrollManager(self)
         self.customers_table_auto_scroll.install_on_widget(self.customers_table_view)
-        
-        # Responsive Columns
-        self.customers_table_view.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        self.customers_table_view.horizontalHeader().setStretchLastSection(True)
-        self.customers_table_view.verticalHeader().setVisible(False)
-        
-        table_layout.addWidget(self.customers_table_view)
+
+        h_header = self.customers_table_view.horizontalHeader()
+        h_header.setStretchLastSection(False)
+        h_header.setHighlightSections(False)
+        h_header.setSortIndicatorShown(True)
+        h_header.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        h_header.setMinimumSectionSize(90)
+        h_header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        h_header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        h_header.setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
+        for col_idx, col_width in ((2, 150), (3, 120), (5, 110), (6, 150)):
+            h_header.setSectionResizeMode(col_idx, QHeaderView.ResizeMode.Interactive)
+            self.customers_table_view.setColumnWidth(col_idx, col_width)
+
+        v_header = self.customers_table_view.verticalHeader()
+        v_header.setVisible(False)
+        v_header.setDefaultSectionSize(44)
+        v_header.setMinimumSectionSize(40)
+        table_layout.addWidget(self.customers_table_view, 1)
+
+        footer = QFrame()
+        footer.setObjectName("directoryTableFooter")
+        footer_layout = QHBoxLayout(footer)
+        footer_layout.setContentsMargins(16, 9, 16, 9)
+        footer_layout.setSpacing(20)
+        self.customers_footer_status = QLabel("Showing 0 customers")
+        self.customers_footer_status.setStyleSheet("color: #334155; font-size: 12px; font-weight: 600; background: transparent;")
+        footer_layout.addWidget(self.customers_footer_status)
+        footer_layout.addStretch(1)
+        hint_lbl = QLabel("Click headers to sort  |  Double-click to edit  |  Right-click for actions")
+        hint_lbl.setStyleSheet("color: #7b8794; font-size: 11px; background: transparent;")
+        footer_layout.addWidget(hint_lbl)
+        table_layout.addWidget(footer)
         layout.addWidget(table_container, 1)
 
-        # Action Buttons
         action_bar = QHBoxLayout()
-        action_bar.setSpacing(15)
+        action_bar.setSpacing(12)
 
-        add_btn = QPushButton("＋ Add Customer")
-        add_btn.setStyleSheet("background-color: #2ecc71; color: white; border: none; font-weight: bold; padding: 10px 20px; border-radius: 8px;")
+        add_btn = QPushButton(" Add Customer")
+        add_btn.setObjectName("directoryAddBtn")
+        add_btn.setIcon(load_icon("fa5s.plus", "#ffffff"))
+        add_btn.setIconSize(QSize(12, 12))
         add_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         add_btn.clicked.connect(self._on_add_customer_clicked)
-        
-        edit_btn = QPushButton("✎ Edit Customer")
-        edit_btn.setObjectName("resetButton")
-        edit_btn.setStyleSheet("background-color: #3498db; color: white; border: none; font-weight: bold; padding: 10px 20px; border-radius: 8px;")
+
+        edit_btn = QPushButton(" Edit Customer")
+        edit_btn.setObjectName("directoryEditBtn")
+        edit_btn.setIcon(load_icon("fa5s.pen", "#ffffff"))
+        edit_btn.setIconSize(QSize(12, 12))
         edit_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         edit_btn.clicked.connect(self._on_edit_customer_clicked)
-        
-        delete_btn = QPushButton("🗑 Delete Record")
-        delete_btn.setStyleSheet("background-color: #e74c3c; color: white; border: none; font-weight: bold; padding: 10px 20px; border-radius: 8px;")
-        delete_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        delete_btn.clicked.connect(self._on_delete_customer_clicked)
 
-        self.customers_convert_btn = QPushButton("⇄ Convert to Dealer")
-        self.customers_convert_btn.setStyleSheet("background-color: #8e44ad; color: white; border: none; font-weight: bold; padding: 10px 20px; border-radius: 8px;")
+        self.customers_convert_btn = QPushButton(" Convert to Dealer")
+        self.customers_convert_btn.setObjectName("directoryConvertBtn")
+        self.customers_convert_btn.setIcon(load_icon("fa5s.exchange-alt", "#ffffff"))
+        self.customers_convert_btn.setIconSize(QSize(12, 12))
         self.customers_convert_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.customers_convert_btn.clicked.connect(self._on_convert_customer_clicked)
+
+        delete_btn = QPushButton(" Delete Record")
+        delete_btn.setObjectName("directoryDeleteBtn")
+        delete_btn.setIcon(load_icon("fa5s.trash-alt", "#ffffff"))
+        delete_btn.setIconSize(QSize(12, 12))
+        delete_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        delete_btn.clicked.connect(self._on_delete_customer_clicked)
 
         action_bar.addStretch(1)
         action_bar.addWidget(add_btn)
@@ -10025,157 +10521,163 @@ class MainWindow(QMainWindow):
         layout.addLayout(action_bar)
 
         self._reload_customers()
-
         return page
 
     def _create_dealers_page(self) -> QWidget:
+        from app.qt_ui.icons import icon as load_icon
+
         page = QWidget(self)
+        page.setObjectName("dealersPage")
         layout = QVBoxLayout(page)
-        layout.setContentsMargins(30, 30, 30, 30)
-        layout.setSpacing(25)
+        layout.setContentsMargins(28, 24, 28, 24)
+        layout.setSpacing(18)
+        page.setStyleSheet(self._directory_page_stylesheet("dealersPage", "dealersTableView"))
 
-        # High-end Professional Style for Dealer Network
-        page.setStyleSheet("""
-            QWidget { background-color: #f8f9fa; }
-            QLabel#pageHeader { font-size: 26px; font-weight: bold; color: #2c3e50; }
-            QFrame#filterCard { background-color: white; border: 1px solid #e0e0e0; border-radius: 12px; }
-            QLabel.filterLabel { color: #7f8c8d; font-weight: bold; font-size: 11px; text-transform: uppercase; letter-spacing: 1px; }
-            QLineEdit, QComboBox { padding: 10px 15px; border: 1px solid #dee2e6; border-radius: 8px; background-color: #ffffff; font-size: 13px; }
-            QPushButton#primaryButton { background-color: #3498db; color: white; border: none; border-radius: 8px; font-weight: bold; padding: 10px 20px; }
-            QPushButton#primaryButton:hover { background-color: #2980b9; }
-            QPushButton#actionButton { background-color: #3498db; color: white; border: none; border-radius: 8px; font-weight: bold; padding: 10px 20px; }
-            QPushButton#actionButton:hover { background-color: #2980b9; }
-            QPushButton#deleteButton { background-color: #e74c3c; color: white; border: none; border-radius: 8px; font-weight: bold; padding: 10px 20px; }
-            QPushButton#deleteButton:hover { background-color: #c0392b; }
-            QTableView { 
-                background-color: white; 
-                border: 1px solid #e0e0e0; 
-                border-radius: 12px; 
-                gridline-color: #f1f1f1; 
-                alternate-background-color: #fafafa;
-                selection-background-color: #e3f2fd;
-                selection-color: #1976d2;
-                outline: none;
-            }
-            QTableView::item {
-                padding: 12px;
-                border-bottom: 1px solid #f8f9fa;
-            }
-            QTableView::item:hover {
-                background-color: #f1f8ff;
-            }
-            QHeaderView::section { 
-                background-color: #f8f9fa; 
-                color: #5a6268; 
-                padding: 15px; 
-                font-weight: bold; 
-                text-transform: uppercase; 
-                font-size: 11px; 
-                border: none; 
-                border-bottom: 2px solid #e9ecef; 
-            }
-        """)
-
-        # Header
         header_widget = QWidget()
+        header_widget.setObjectName("dealersHeader")
+        header_widget.setStyleSheet("QWidget#dealersHeader { background: transparent; }")
         header_layout = QHBoxLayout(header_widget)
         header_layout.setContentsMargins(0, 0, 0, 0)
-        
+
         header_v_box = QVBoxLayout()
+        header_v_box.setSpacing(4)
         header = QLabel("Dealer Network")
         header.setObjectName("pageHeader")
         header_v_box.addWidget(header)
-        
         header_subtitle = QLabel("Manage your authorized dealer partnerships and contact information.")
-        header_subtitle.setStyleSheet("color: #7f8c8d; font-size: 13px;")
+        header_subtitle.setObjectName("pageSubtitle")
         header_v_box.addWidget(header_subtitle)
-        
         header_layout.addLayout(header_v_box)
         header_layout.addStretch(1)
-        
+
+        self.dealers_count_badge = QLabel("0 Dealers")
+        self.dealers_count_badge.setObjectName("directoryCountBadge")
+        header_layout.addWidget(self.dealers_count_badge, 0, Qt.AlignmentFlag.AlignVCenter)
         layout.addWidget(header_widget)
 
-        # Filter Card
         filter_card = QFrame()
         filter_card.setObjectName("filterCard")
         filter_layout = QHBoxLayout(filter_card)
-        filter_layout.setContentsMargins(25, 20, 25, 20)
-        filter_layout.setSpacing(25)
+        filter_layout.setContentsMargins(20, 16, 20, 16)
+        filter_layout.setSpacing(16)
 
-        # Search Group
         search_box = QVBoxLayout()
-        search_box.setSpacing(8)
+        search_box.setSpacing(6)
         search_lbl = QLabel("Search Dealers")
         search_lbl.setProperty("class", "filterLabel")
         search_box.addWidget(search_lbl)
         self.dealers_search_input = QLineEdit()
-        self.dealers_search_input.setPlaceholderText("Business name, CNIC or phone")
-        self.dealers_search_input.setFixedWidth(300)
+        self.dealers_search_input.setPlaceholderText("Business, contact, CNIC, phone, address or NTN")
+        self.dealers_search_input.setClearButtonEnabled(True)
+        self.dealers_search_input.setMinimumWidth(320)
         self.dealers_search_input.textChanged.connect(self._reload_dealers)
         search_box.addWidget(self.dealers_search_input)
-        filter_layout.addLayout(search_box)
+        filter_layout.addLayout(search_box, 2)
 
         filter_layout.addStretch(1)
-        
-        refresh_btn = QPushButton("↻ Reload")
-        refresh_btn.setStyleSheet("background-color: white; color: #2c3e50; border: 1px solid #dee2e6; border-radius: 8px; font-weight: bold; padding: 10px 20px;")
+
+        clear_btn = QPushButton("Clear Search")
+        clear_btn.setProperty("class", "directorySecondaryBtn")
+        clear_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        clear_btn.clicked.connect(self._clear_dealer_filters)
+        filter_layout.addWidget(clear_btn, 0, Qt.AlignmentFlag.AlignBottom)
+
+        refresh_btn = QPushButton(" Reload")
+        refresh_btn.setIcon(load_icon("fa5s.sync-alt", "#122033"))
+        refresh_btn.setIconSize(QSize(13, 13))
+        refresh_btn.setProperty("class", "directorySecondaryBtn")
         refresh_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         refresh_btn.clicked.connect(self._reload_dealers)
         filter_layout.addWidget(refresh_btn, 0, Qt.AlignmentFlag.AlignBottom)
-        
         layout.addWidget(filter_card)
 
-        # Table Section
         table_container = QFrame()
-        table_container.setStyleSheet("background-color: white; border: 1px solid #e0e0e0; border-radius: 12px;")
+        table_container.setObjectName("directoryTableCard")
         table_layout = QVBoxLayout(table_container)
-        table_layout.setContentsMargins(1, 1, 1, 1)
+        table_layout.setContentsMargins(0, 0, 0, 0)
+        table_layout.setSpacing(0)
 
         self.dealers_table_model = DealersTableModel()
         self.dealers_table_view = QTableView()
+        self.dealers_table_view.setObjectName("dealersTableView")
         self.dealers_table_view.setModel(self.dealers_table_model)
         self.dealers_table_view.setSelectionBehavior(QTableView.SelectionBehavior.SelectRows)
         self.dealers_table_view.setSelectionMode(QTableView.SelectionMode.SingleSelection)
         self.dealers_table_view.setAlternatingRowColors(True)
         self.dealers_table_view.setShowGrid(False)
+        self.dealers_table_view.setWordWrap(False)
+        self.dealers_table_view.setTextElideMode(Qt.TextElideMode.ElideRight)
+        self.dealers_table_view.setSortingEnabled(True)
         self.dealers_table_view.doubleClicked.connect(self._on_dealer_row_double_clicked)
         self.dealers_table_view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.dealers_table_view.customContextMenuRequested.connect(self._on_dealer_context_menu)
-        # Install Auto Scroll Manager
         self.dealers_table_auto_scroll = AutoScrollManager(self)
         self.dealers_table_auto_scroll.install_on_widget(self.dealers_table_view)
 
-        # Responsive Columns
-        self.dealers_table_view.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        self.dealers_table_view.horizontalHeader().setStretchLastSection(True)
-        self.dealers_table_view.verticalHeader().setVisible(False)
-        
-        table_layout.addWidget(self.dealers_table_view)
+        h_header = self.dealers_table_view.horizontalHeader()
+        h_header.setStretchLastSection(False)
+        h_header.setHighlightSections(False)
+        h_header.setSortIndicatorShown(True)
+        h_header.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        h_header.setMinimumSectionSize(90)
+        h_header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        h_header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        h_header.setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
+        for col_idx, col_width in ((2, 150), (3, 120), (5, 110)):
+            h_header.setSectionResizeMode(col_idx, QHeaderView.ResizeMode.Interactive)
+            self.dealers_table_view.setColumnWidth(col_idx, col_width)
+
+        v_header = self.dealers_table_view.verticalHeader()
+        v_header.setVisible(False)
+        v_header.setDefaultSectionSize(44)
+        v_header.setMinimumSectionSize(40)
+        table_layout.addWidget(self.dealers_table_view, 1)
+
+        footer = QFrame()
+        footer.setObjectName("directoryTableFooter")
+        footer_layout = QHBoxLayout(footer)
+        footer_layout.setContentsMargins(16, 9, 16, 9)
+        footer_layout.setSpacing(20)
+        self.dealers_footer_status = QLabel("Showing 0 dealers")
+        self.dealers_footer_status.setStyleSheet("color: #334155; font-size: 12px; font-weight: 600; background: transparent;")
+        footer_layout.addWidget(self.dealers_footer_status)
+        footer_layout.addStretch(1)
+        hint_lbl = QLabel("Click headers to sort  |  Double-click to edit  |  Right-click for actions")
+        hint_lbl.setStyleSheet("color: #7b8794; font-size: 11px; background: transparent;")
+        footer_layout.addWidget(hint_lbl)
+        table_layout.addWidget(footer)
         layout.addWidget(table_container, 1)
 
-        # Action Buttons
         action_bar = QHBoxLayout()
-        action_bar.setSpacing(15)
-        
-        add_btn = QPushButton("+ Add Dealer")
-        add_btn.setObjectName("actionButton")
+        action_bar.setSpacing(12)
+
+        add_btn = QPushButton(" Add Dealer")
+        add_btn.setObjectName("directoryAddBtn")
+        add_btn.setIcon(load_icon("fa5s.plus", "#ffffff"))
+        add_btn.setIconSize(QSize(12, 12))
         add_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         add_btn.clicked.connect(self._on_add_dealer_clicked)
 
-        edit_btn = QPushButton("✎ Edit Dealer")
-        edit_btn.setObjectName("actionButton")
+        edit_btn = QPushButton(" Edit Dealer")
+        edit_btn.setObjectName("directoryEditBtn")
+        edit_btn.setIcon(load_icon("fa5s.pen", "#ffffff"))
+        edit_btn.setIconSize(QSize(12, 12))
         edit_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         edit_btn.clicked.connect(self._on_edit_dealer_clicked)
-        
-        delete_btn = QPushButton("🗑 Delete Dealer")
-        delete_btn.setObjectName("deleteButton")
-        delete_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        delete_btn.clicked.connect(self._on_delete_dealer_clicked)
 
-        self.dealers_convert_btn = QPushButton("⇄ Convert to Customer")
-        self.dealers_convert_btn.setObjectName("actionButton")
+        self.dealers_convert_btn = QPushButton(" Convert to Customer")
+        self.dealers_convert_btn.setObjectName("directoryConvertBtn")
+        self.dealers_convert_btn.setIcon(load_icon("fa5s.exchange-alt", "#ffffff"))
+        self.dealers_convert_btn.setIconSize(QSize(12, 12))
         self.dealers_convert_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.dealers_convert_btn.clicked.connect(self._on_convert_dealer_clicked)
+
+        delete_btn = QPushButton(" Delete Dealer")
+        delete_btn.setObjectName("directoryDeleteBtn")
+        delete_btn.setIcon(load_icon("fa5s.trash-alt", "#ffffff"))
+        delete_btn.setIconSize(QSize(12, 12))
+        delete_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        delete_btn.clicked.connect(self._on_delete_dealer_clicked)
 
         action_bar.addStretch(1)
         action_bar.addWidget(add_btn)
@@ -10185,8 +10687,66 @@ class MainWindow(QMainWindow):
         layout.addLayout(action_bar)
 
         self._reload_dealers()
-
         return page
+
+    def _clear_customer_filters(self) -> None:
+        if hasattr(self, "customers_search_input"):
+            self.customers_search_input.blockSignals(True)
+            self.customers_search_input.clear()
+            self.customers_search_input.blockSignals(False)
+        if hasattr(self, "customers_type_filter"):
+            self.customers_type_filter.blockSignals(True)
+            self.customers_type_filter.setCurrentIndex(0)
+            self.customers_type_filter.blockSignals(False)
+        self._reload_customers()
+
+    def _clear_dealer_filters(self) -> None:
+        if hasattr(self, "dealers_search_input"):
+            self.dealers_search_input.blockSignals(True)
+            self.dealers_search_input.clear()
+            self.dealers_search_input.blockSignals(False)
+        self._reload_dealers()
+
+    def _show_customer_context_menu(self, pos: QPoint) -> None:
+        index = self.customers_table_view.indexAt(pos)
+        if not index.isValid():
+            return
+        self.customers_table_view.selectRow(index.row())
+        row_data = self.customers_table_model._rows[index.row()]
+
+        menu = QMenu(self)
+        menu.setStyleSheet(self._directory_menu_stylesheet())
+        edit_act = menu.addAction("Edit Customer")
+        copy_act = menu.addAction("Copy Contact Summary")
+        menu.addSeparator()
+        convert_act = menu.addAction("Convert to Dealer")
+        if row_data.party_type == "Dealer":
+            convert_act.setEnabled(False)
+        menu.addSeparator()
+        delete_act = menu.addAction("Delete Record")
+
+        chosen = menu.exec(self.customers_table_view.viewport().mapToGlobal(pos))
+        if chosen == edit_act:
+            self._on_edit_customer_clicked()
+        elif chosen == copy_act:
+            summary = (
+                f"{row_data.name}"
+                f"{(' s/o ' + row_data.father_name) if row_data.father_name else ''} | "
+                f"CNIC: {row_data.cnic or '—'} | "
+                f"Phone: {row_data.phone or '—'} | "
+                f"NTN: {row_data.ntn or '—'} | "
+                f"Type: {row_data.party_type or 'Customer'} | "
+                f"Address: {row_data.address or '—'}"
+            )
+            clipboard = QApplication.clipboard()
+            if clipboard is not None:
+                clipboard.setText(summary)
+            if hasattr(self, "customers_footer_status"):
+                self.customers_footer_status.setText(f"Copied contact summary for {row_data.name}")
+        elif chosen == convert_act:
+            self._on_convert_customer_clicked()
+        elif chosen == delete_act:
+            self._on_delete_customer_clicked()
 
     def _create_advance_booking_page(self) -> QWidget:
         page = PanScrollArea(self)
@@ -14710,23 +15270,35 @@ class MainWindow(QMainWindow):
 
     def _reload_customers(self) -> None:
         search = self.customers_search_input.text().strip() if hasattr(self, "customers_search_input") else ""
+        type_filter = (
+            self.customers_type_filter.currentText().strip()
+            if hasattr(self, "customers_type_filter")
+            else "All Types"
+        )
 
         db = SessionLocal()
-        data: List[CustomerRow] = []
+        all_rows: List[CustomerRow] = []
         try:
             query = db.query(Customer)
             if search:
                 value = f"%{search}%"
                 query = query.filter(
                     Customer.name.ilike(value)
+                    | Customer.father_name.ilike(value)
                     | Customer.cnic.ilike(value)
                     | Customer.phone.ilike(value)
+                    | Customer.address.ilike(value)
+                    | Customer.ntn.ilike(value)
                 )
 
-            rows = query.limit(500).all()
+            rows = query.order_by(Customer.name).limit(500).all()
 
             for c in rows:
-                data.append(
+                party_type = (
+                    "Dealer" if str(c.type or "").upper() == "DEALER"
+                    else ("Customer (converted)" if c.converted_to_customer_at else "Customer")
+                )
+                all_rows.append(
                     CustomerRow(
                         name=c.name or "",
                         father_name=c.father_name or "",
@@ -14734,16 +15306,29 @@ class MainWindow(QMainWindow):
                         phone=c.phone or "",
                         address=c.address or "",
                         ntn=c.ntn or "",
-                        party_type=(
-                            "Dealer" if str(c.type or "").upper() == "DEALER"
-                            else ("Customer (converted)" if c.converted_to_customer_at else "Customer")
-                        ),
+                        party_type=party_type,
                     )
                 )
         finally:
             db.close()
 
+        data = [
+            row for row in all_rows
+            if type_filter == "All Types" or row.party_type == type_filter
+        ]
         self.customers_table_model.update_rows(data)
+
+        total = len(all_rows)
+        shown = len(data)
+        if hasattr(self, "customers_count_badge"):
+            self.customers_count_badge.setText(f"{total} Customer{'s' if total != 1 else ''}")
+        if hasattr(self, "customers_footer_status"):
+            if shown == total:
+                self.customers_footer_status.setText(
+                    f"Showing {shown} customer{'s' if shown != 1 else ''}"
+                )
+            else:
+                self.customers_footer_status.setText(f"Showing {shown} of {total} customers")
 
     def _reload_dealers(self) -> None:
         search = self.dealers_search_input.text().strip() if hasattr(self, "dealers_search_input") else ""
@@ -14759,9 +15344,11 @@ class MainWindow(QMainWindow):
                     | Customer.name.ilike(value)
                     | Customer.cnic.ilike(value)
                     | Customer.phone.ilike(value)
+                    | Customer.address.ilike(value)
+                    | Customer.ntn.ilike(value)
                 )
 
-            rows = query.limit(500).all()
+            rows = query.order_by(Customer.business_name, Customer.name).limit(500).all()
 
             for c in rows:
                 data.append(
@@ -14778,6 +15365,13 @@ class MainWindow(QMainWindow):
             db.close()
 
         self.dealers_table_model.update_rows(data)
+        count = len(data)
+        if hasattr(self, "dealers_count_badge"):
+            self.dealers_count_badge.setText(f"{count} Dealer{'s' if count != 1 else ''}")
+        if hasattr(self, "dealers_footer_status"):
+            self.dealers_footer_status.setText(
+                f"Showing {count} dealer{'s' if count != 1 else ''}"
+            )
 
     def _on_dealer_row_double_clicked(self, index: QModelIndex) -> None:
         if not index.isValid():
@@ -15050,10 +15644,39 @@ class MainWindow(QMainWindow):
         if not index.isValid():
             return
         self.dealers_table_view.selectRow(index.row())
+        row_data = self.dealers_table_model._rows[index.row()]
+
         menu = QMenu(self)
-        menu.addAction("Edit Dealer", self._on_edit_dealer_clicked)
-        menu.addAction("Convert to Customer", self._on_convert_dealer_clicked)
-        menu.exec(self.dealers_table_view.viewport().mapToGlobal(pos))
+        menu.setStyleSheet(self._directory_menu_stylesheet())
+        edit_act = menu.addAction("Edit Dealer")
+        copy_act = menu.addAction("Copy Contact Summary")
+        menu.addSeparator()
+        convert_act = menu.addAction("Convert to Customer")
+        menu.addSeparator()
+        delete_act = menu.addAction("Delete Dealer")
+
+        chosen = menu.exec(self.dealers_table_view.viewport().mapToGlobal(pos))
+        if chosen == edit_act:
+            self._on_edit_dealer_clicked()
+        elif chosen == copy_act:
+            name = row_data.business_name or row_data.contact_name
+            summary = (
+                f"{row_data.business_name or '—'}"
+                f"{(' · ' + row_data.contact_name) if row_data.contact_name else ''} | "
+                f"CNIC: {row_data.cnic or '—'} | "
+                f"Phone: {row_data.phone or '—'} | "
+                f"NTN: {row_data.ntn or '—'} | "
+                f"Address: {row_data.address or '—'}"
+            )
+            clipboard = QApplication.clipboard()
+            if clipboard is not None:
+                clipboard.setText(summary)
+            if hasattr(self, "dealers_footer_status"):
+                self.dealers_footer_status.setText(f"Copied contact summary for {name}")
+        elif chosen == convert_act:
+            self._on_convert_dealer_clicked()
+        elif chosen == delete_act:
+            self._on_delete_dealer_clicked()
 
     def _on_convert_dealer_clicked(self) -> None:
         if getattr(self, "_party_conversion_worker", None) is not None and self._party_conversion_worker.isRunning():
@@ -15159,10 +15782,10 @@ class MainWindow(QMainWindow):
 
     def _reset_convert_button(self) -> None:
         self.dealers_convert_btn.setEnabled(True)
-        self.dealers_convert_btn.setText("⇄ Convert to Customer")
+        self.dealers_convert_btn.setText(" Convert to Customer")
         if hasattr(self, "customers_convert_btn"):
             self.customers_convert_btn.setEnabled(True)
-            self.customers_convert_btn.setText("⇄ Convert to Dealer")
+            self.customers_convert_btn.setText(" Convert to Dealer")
 
     def _on_party_conversion_done(self, result: dict) -> None:
         self._reset_convert_button()
@@ -15806,6 +16429,8 @@ class CustomersTableModel(QAbstractTableModel):
     def __init__(self) -> None:
         super().__init__()
         self._rows: List[CustomerRow] = []
+        self._sort_col: int | None = None
+        self._sort_order: Qt.SortOrder = Qt.SortOrder.AscendingOrder
 
     def rowCount(self, parent: QModelIndex | None = None) -> int:
         return len(self._rows)
@@ -15823,34 +16448,98 @@ class CustomersTableModel(QAbstractTableModel):
             if col == 0:
                 return row.name
             if col == 1:
-                return row.father_name
+                return row.father_name or "—"
             if col == 2:
-                return row.cnic
+                return row.cnic or "—"
             if col == 3:
-                return row.phone
+                return row.phone or "—"
             if col == 4:
-                return row.address
+                return row.address or "—"
             if col == 5:
-                return row.ntn
+                return row.ntn or "—"
             if col == 6:
-                return row.party_type
+                return row.party_type or "Customer"
+
+        if role == Qt.ItemDataRole.ToolTipRole:
+            return self.data(index, Qt.ItemDataRole.DisplayRole)
+
+        if role == Qt.ItemDataRole.FontRole:
+            from PyQt6.QtGui import QFont
+            if col in (0, 6):
+                f = QFont()
+                f.setWeight(QFont.Weight.DemiBold)
+                return f
+
+        if role == Qt.ItemDataRole.ForegroundRole:
+            from PyQt6.QtGui import QColor
+            if col == 0:
+                return QColor("#122033")
+            if col == 6:
+                party = (row.party_type or "").lower()
+                if "dealer" in party:
+                    return QColor("#5b3d8c")
+                if "converted" in party:
+                    return QColor("#8a6d3b")
+                return QColor("#1e7e4c")
+            return QColor("#334155")
+
+        if role == Qt.ItemDataRole.BackgroundRole:
+            from PyQt6.QtGui import QColor
+            if col == 6:
+                party = (row.party_type or "").lower()
+                if "dealer" in party:
+                    return QColor("#f3eef9")
+                if "converted" in party:
+                    return QColor("#fbf6ea")
+                return QColor("#eef8f2")
 
         if role == Qt.ItemDataRole.TextAlignmentRole:
+            if col == 6:
+                return Qt.AlignmentFlag.AlignCenter
             return Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
 
         return None
 
     def headerData(self, section: int, orientation: Qt.Orientation, role: int = Qt.ItemDataRole.DisplayRole):
-        if role != Qt.ItemDataRole.DisplayRole:
-            return None
-        if orientation == Qt.Orientation.Horizontal:
-            if 0 <= section < len(self.headers):
+        if orientation == Qt.Orientation.Horizontal and 0 <= section < len(self.headers):
+            if role == Qt.ItemDataRole.DisplayRole:
                 return self.headers[section]
+            if role == Qt.ItemDataRole.TextAlignmentRole:
+                if section == 6:
+                    return Qt.AlignmentFlag.AlignCenter
+                return Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
         return super().headerData(section, orientation, role)
+
+    def _sort_key(self, row: CustomerRow, col: int):
+        values = [
+            row.name or "",
+            row.father_name or "",
+            row.cnic or "",
+            row.phone or "",
+            row.address or "",
+            row.ntn or "",
+            row.party_type or "",
+        ]
+        return values[col].lower() if 0 <= col < len(values) else ""
+
+    def sort(self, column: int, order: Qt.SortOrder = Qt.SortOrder.AscendingOrder) -> None:
+        self._sort_col = column
+        self._sort_order = order
+        self.layoutAboutToBeChanged.emit()
+        self._rows.sort(
+            key=lambda r: self._sort_key(r, column),
+            reverse=(order == Qt.SortOrder.DescendingOrder),
+        )
+        self.layoutChanged.emit()
 
     def update_rows(self, rows: List[CustomerRow]) -> None:
         self.beginResetModel()
-        self._rows = rows
+        self._rows = list(rows)
+        if self._sort_col is not None:
+            self._rows.sort(
+                key=lambda r: self._sort_key(r, self._sort_col),
+                reverse=(self._sort_order == Qt.SortOrder.DescendingOrder),
+            )
         self.endResetModel()
 
 
@@ -15860,6 +16549,8 @@ class DealersTableModel(QAbstractTableModel):
     def __init__(self) -> None:
         super().__init__()
         self._rows: List[DealerRow] = []
+        self._sort_col: int | None = None
+        self._sort_order: Qt.SortOrder = Qt.SortOrder.AscendingOrder
 
     def rowCount(self, parent: QModelIndex | None = None) -> int:
         return len(self._rows)
@@ -15875,30 +16566,76 @@ class DealersTableModel(QAbstractTableModel):
 
         if role == Qt.ItemDataRole.DisplayRole:
             if col == 0:
-                return row.business_name
+                return row.business_name or "—"
             if col == 1:
-                return row.contact_name
+                return row.contact_name or "—"
             if col == 2:
-                return row.cnic
+                return row.cnic or "—"
             if col == 3:
-                return row.phone
+                return row.phone or "—"
             if col == 4:
-                return row.address
+                return row.address or "—"
             if col == 5:
-                return row.ntn
+                return row.ntn or "—"
+
+        if role == Qt.ItemDataRole.ToolTipRole:
+            return self.data(index, Qt.ItemDataRole.DisplayRole)
+
+        if role == Qt.ItemDataRole.FontRole:
+            from PyQt6.QtGui import QFont
+            if col == 0:
+                f = QFont()
+                f.setWeight(QFont.Weight.DemiBold)
+                return f
+
+        if role == Qt.ItemDataRole.ForegroundRole:
+            from PyQt6.QtGui import QColor
+            if col == 0:
+                return QColor("#122033")
+            return QColor("#334155")
+
+        if role == Qt.ItemDataRole.TextAlignmentRole:
+            return Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+
         return None
 
     def headerData(self, section: int, orientation: Qt.Orientation, role: int = Qt.ItemDataRole.DisplayRole):
-        if role != Qt.ItemDataRole.DisplayRole:
-            return None
-        if orientation == Qt.Orientation.Horizontal:
-            if 0 <= section < len(self.headers):
+        if orientation == Qt.Orientation.Horizontal and 0 <= section < len(self.headers):
+            if role == Qt.ItemDataRole.DisplayRole:
                 return self.headers[section]
+            if role == Qt.ItemDataRole.TextAlignmentRole:
+                return Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
         return super().headerData(section, orientation, role)
+
+    def _sort_key(self, row: DealerRow, col: int):
+        values = [
+            row.business_name or "",
+            row.contact_name or "",
+            row.cnic or "",
+            row.phone or "",
+            row.address or "",
+            row.ntn or "",
+        ]
+        return values[col].lower() if 0 <= col < len(values) else ""
+
+    def sort(self, column: int, order: Qt.SortOrder = Qt.SortOrder.AscendingOrder) -> None:
+        self._sort_col = column
+        self._sort_order = order
+        self.layoutAboutToBeChanged.emit()
+        self._rows.sort(
+            key=lambda r: self._sort_key(r, column),
+            reverse=(order == Qt.SortOrder.DescendingOrder),
+        )
+        self.layoutChanged.emit()
 
     def update_rows(self, rows: List[DealerRow]) -> None:
         self.beginResetModel()
-        self._rows = rows
+        self._rows = list(rows)
+        if self._sort_col is not None:
+            self._rows.sort(
+                key=lambda r: self._sort_key(r, self._sort_col),
+                reverse=(self._sort_order == Qt.SortOrder.DescendingOrder),
+            )
         self.endResetModel()
 
 
@@ -16088,6 +16825,8 @@ class PricesTableModel(QAbstractTableModel):
     def __init__(self) -> None:
         super().__init__()
         self._rows: List[PriceRow] = []
+        self._sort_col: int | None = None
+        self._sort_order: Qt.SortOrder = Qt.SortOrder.AscendingOrder
 
     def rowCount(self, parent: QModelIndex | None = None) -> int:
         return len(self._rows)
@@ -16105,7 +16844,7 @@ class PricesTableModel(QAbstractTableModel):
             if col == 0:
                 return row.model
             if col == 1:
-                return row.color
+                return row.color or "—"
             if col == 2:
                 return f"{row.base_price:,.2f}"
             if col == 3:
@@ -16116,25 +16855,101 @@ class PricesTableModel(QAbstractTableModel):
                 return f"{row.total:,.2f}"
             if col == 6:
                 return row.effective_date.strftime("%Y-%m-%d") if row.effective_date else "N/A"
-        
+
+        if role == Qt.ItemDataRole.ToolTipRole:
+            if col == 5:
+                return (
+                    f"{row.model}\n"
+                    f"Base Price: Rs. {row.base_price:,.2f}\n"
+                    f"Sales Tax: Rs. {row.tax:,.2f}\n"
+                    f"Further Tax: Rs. {row.levy:,.2f}\n"
+                    f"Total Price: Rs. {row.total:,.2f}"
+                )
+            return self.data(index, Qt.ItemDataRole.DisplayRole)
+
+        if role == Qt.ItemDataRole.FontRole:
+            from PyQt6.QtGui import QFont
+            if col == 0:
+                f = QFont()
+                f.setWeight(QFont.Weight.DemiBold)
+                return f
+            if col == 5:
+                f = QFont()
+                f.setBold(True)
+                return f
+
+        if role == Qt.ItemDataRole.ForegroundRole:
+            from PyQt6.QtGui import QColor
+            if col in (0, 5):
+                return QColor("#122033")
+            if col == 1:
+                return QColor("#475569")
+            if col in (2, 3, 4):
+                return QColor("#334155")
+            if col == 6:
+                return QColor("#64748b")
+
+        if role == Qt.ItemDataRole.BackgroundRole:
+            from PyQt6.QtGui import QColor
+            if col == 5:
+                return QColor("#fbf8f2")
+
         if role == Qt.ItemDataRole.TextAlignmentRole:
-            if col > 1:
+            if col in (2, 3, 4, 5):
                 return Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+            if col == 6:
+                return Qt.AlignmentFlag.AlignCenter
             return Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
-            
+
         return None
 
     def headerData(self, section: int, orientation: Qt.Orientation, role: int = Qt.ItemDataRole.DisplayRole):
-        if role != Qt.ItemDataRole.DisplayRole:
-            return None
-        if orientation == Qt.Orientation.Horizontal:
-            if 0 <= section < len(self.headers):
+        if orientation == Qt.Orientation.Horizontal and 0 <= section < len(self.headers):
+            if role == Qt.ItemDataRole.DisplayRole:
                 return self.headers[section]
+            if role == Qt.ItemDataRole.TextAlignmentRole:
+                if section in (2, 3, 4, 5):
+                    return Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+                if section == 6:
+                    return Qt.AlignmentFlag.AlignCenter
+                return Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
         return super().headerData(section, orientation, role)
+
+    def _sort_key(self, row: PriceRow, col: int):
+        if col == 0:
+            return (row.model or "").lower()
+        if col == 1:
+            return (row.color or "").lower()
+        if col == 2:
+            return float(row.base_price or 0.0)
+        if col == 3:
+            return float(row.tax or 0.0)
+        if col == 4:
+            return float(row.levy or 0.0)
+        if col == 5:
+            return float(row.total or 0.0)
+        if col == 6:
+            return row.effective_date or dt.datetime.min
+        return row.id
+
+    def sort(self, column: int, order: Qt.SortOrder = Qt.SortOrder.AscendingOrder) -> None:
+        self._sort_col = column
+        self._sort_order = order
+        self.layoutAboutToBeChanged.emit()
+        self._rows.sort(
+            key=lambda r: self._sort_key(r, column),
+            reverse=(order == Qt.SortOrder.DescendingOrder),
+        )
+        self.layoutChanged.emit()
 
     def update_rows(self, rows: List[PriceRow]) -> None:
         self.beginResetModel()
-        self._rows = rows
+        self._rows = list(rows)
+        if self._sort_col is not None:
+            self._rows.sort(
+                key=lambda r: self._sort_key(r, self._sort_col),
+                reverse=(self._sort_order == Qt.SortOrder.DescendingOrder),
+            )
         self.endResetModel()
 
 

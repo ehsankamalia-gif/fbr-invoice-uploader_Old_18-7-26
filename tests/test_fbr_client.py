@@ -65,8 +65,11 @@ def test_transform_to_fbr_format_with_further_tax():
     assert "FurtherTaxCharged" not in fbr_data
     assert "AdditionalTax" not in fbr_data["Items"][0]
     assert "PoSFee" not in fbr_data
-    assert fbr_data["Items"][0]["TotalAmount"] == 117.0  # 100 + 17, further tax left off
-    assert fbr_data["TotalBillAmount"] == 117.0
+    # Further tax is folded into SaleValue (100 + 3), not sent as FurtherTax.
+    assert fbr_data["Items"][0]["SaleValue"] == 103.0
+    assert fbr_data["TotalSaleValue"] == 103.0
+    assert fbr_data["Items"][0]["TotalAmount"] == 120.0  # 103 + 17
+    assert fbr_data["TotalBillAmount"] == 120.0
     assert fbr_data["TotalBillAmount"] == round(
         fbr_data["TotalSaleValue"] + fbr_data["TotalTaxCharged"] - fbr_data["Discount"],
         2,
@@ -213,8 +216,11 @@ def test_discount_is_part_of_the_bill_identity():
     assert payload["Discount"] == 10.0
     assert "FurtherTax" not in payload
     assert "FurtherTax" not in payload["Items"][0]
-    assert payload["TotalBillAmount"] == 108.0  # 100 + 18 - 10; the 2 further tax is not sent
-    assert payload["Items"][0]["TotalAmount"] == 108.0
+    # Further tax (2) is folded into SaleValue: (100 + 2) + 18 - 10 = 110
+    assert payload["Items"][0]["SaleValue"] == 102.0
+    assert payload["TotalSaleValue"] == 102.0
+    assert payload["TotalBillAmount"] == 110.0
+    assert payload["Items"][0]["TotalAmount"] == 110.0
     assert payload["Items"][0]["PCTCode"] == "87112010"
 
 
