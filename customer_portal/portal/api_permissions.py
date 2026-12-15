@@ -32,6 +32,22 @@ class IsAdminRole(BasePermission):
         )
 
 
+def HasAnyPortalPermission(*perm_codes):
+    """Superusers bypass. Staff must hold any one of the named portal permissions."""
+
+    class _HasAnyPortalPermission(BasePermission):
+        def has_permission(self, request, view):
+            user = request.user
+            if not (getattr(user, 'is_authenticated', False) and user.is_active and user.is_staff):
+                return False
+            if user.is_superuser:
+                return True
+            return any(user.has_perm(f'portal.{code}') for code in perm_codes)
+
+    _HasAnyPortalPermission.__name__ = 'HasAnyPortalPermission_' + '_'.join(perm_codes)
+    return _HasAnyPortalPermission
+
+
 def HasPortalPermission(perm_code):
     """Factory mirroring portal.permissions.staff_required(perm_code):
     superusers bypass, staff must hold the named portal.<perm_code> permission."""

@@ -11,7 +11,7 @@ from rest_framework.response import Response
 from . import invoice_service
 from .api_permissions import HasPortalPermission
 from .fbr_client import get_active_fbr_settings
-from .models import Customer, Invoice, Motorcycle, ProductModel
+from .models import Customer, Invoice, Motorcycle, Price, ProductModel
 from .serializers import InvoiceSerializer
 
 logger = logging.getLogger(__name__)
@@ -52,13 +52,34 @@ def invoice_form_options_view(request):
         for m in motorcycles
     ]
 
-    product_models = [
-        {'id': pm.id, 'model_name': pm.model_name}
-        for pm in ProductModel.objects.order_by('model_name')
-    ]
+    # Priced models + colors from optional_features — same source the
+    # desktop invoice Model/Color dropdowns use (active prices only).
+    priced_by_model = {}
+    for price in Price.objects.select_related('product_model').filter(expiration_date__isnull=True):
+        pm = price.product_model
+        if not pm:
+            continue
+        entry = priced_by_model.setdefault(pm.id, {
+            'id': pm.id,
+            'model_name': pm.model_name,
+            'colors': [],
+        })
+        colors_raw = ''
+        if isinstance(price.optional_features, dict):
+            colors_raw = price.optional_features.get('colors') or price.optional_features.get('color') or ''
+        for part in str(colors_raw).split(','):
+            value = part.strip().upper()
+            if value and value not in entry['colors']:
+                entry['colors'].append(value)
+
+    product_models = sorted(priced_by_model.values(), key=lambda m: m['model_name'] or '')
+    # Keep a flat list too for any caller that only needs names/ids.
     known_colors = sorted({
+        c for m in product_models for c in m['colors']
+    } | {
         (c or '').strip().upper()
         for c in Motorcycle.objects.exclude(color__isnull=True).exclude(color='').values_list('color', flat=True).distinct()
+        if (c or '').strip()
     })
 
     return Response({

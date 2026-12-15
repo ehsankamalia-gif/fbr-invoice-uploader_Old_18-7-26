@@ -405,32 +405,17 @@ def admin_dashboard_view(request):
 @permission_classes([HasPortalPermission('view_customers')])
 def admin_customers_view(request):
     customers = Customer.objects.filter(is_deleted=False).order_by('-id')
-
-    results = []
-    for customer in customers:
-        finance_sales = FinanceCreditSale.objects.filter(customer=customer)
-        count_finance = len(finance_sales)
-        outstanding_finance = sum(sale.remaining_balance for sale in finance_sales)
-
-        old_sales = CreditSale.objects.filter(customer=customer)
-        count_old = 0
-        outstanding_old = 0
-        for sale in old_sales:
-            items = CreditSaleItem.objects.filter(sale=sale)
-            count_old += len(items)
-            outstanding_old += sale.remaining_amount
-
-        total_count = count_finance + count_old
-        if total_count == 0:
-            continue
-
-        results.append({
-            'id': customer.id, 'name': customer.name, 'type': customer.type,
-            'phone': customer.phone, 'cnic': customer.cnic,
-            'credit_sales_count': total_count,
-            'total_outstanding': outstanding_finance + outstanding_old,
-        })
-
+    results = [
+        {
+            'id': customer.id,
+            'name': customer.name,
+            'type': customer.type,
+            'phone': customer.phone,
+            'cnic': customer.cnic,
+            'address': customer.address or '',
+        }
+        for customer in customers
+    ]
     return Response({'customers': results})
 
 

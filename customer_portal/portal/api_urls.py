@@ -2,7 +2,7 @@ from django.urls import path
 
 from . import (
     api_views, api_crud_views, api_fbr_config_views, api_invoice_views,
-    api_staff_views, api_parity_views,
+    api_staff_views, api_parity_views, api_credit_sale_views,
 )
 
 urlpatterns = [
@@ -103,4 +103,8 @@ urlpatterns = [
 
     path('admin/sales-reports/', api_parity_views.sales_reports_view, name='api_sales_reports'),
     path('admin/print-document/', api_parity_views.print_document_lookup_view, name='api_print_document'),
+
+    path('admin/credit-sales/buyers/', api_credit_sale_views.credit_sale_buyers_view, name='api_credit_sale_buyers'),
+    path('admin/credit-sales/chassis/', api_credit_sale_views.credit_sale_chassis_view, name='api_credit_sale_chassis'),
+    path('admin/credit-sales/', api_credit_sale_views.credit_sale_create_view, name='api_credit_sale_create'),
 ]

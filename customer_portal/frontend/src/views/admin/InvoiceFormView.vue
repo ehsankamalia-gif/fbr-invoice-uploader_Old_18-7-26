@@ -125,19 +125,37 @@ const motorcycleOptions = computed(() =>
   })),
 );
 
-const productModelOptions = computed(() => productModels.value.map((pm) => ({ value: pm.id, label: pm.model_name })));
-const colorSelectOptions = computed(() => knownColors.value.map((c) => ({ value: c, label: c })));
+const productModelOptions = computed(() =>
+  productModels.value.map((pm) => ({ value: pm.id, label: pm.model_name })),
+);
+
+const selectedProductModel = computed(() =>
+  productModels.value.find((pm) => String(pm.id) === String(form.product_model_id)) || null,
+);
+
+// Colors for the selected model (from active price optional_features),
+// matching the desktop invoice Color combo behavior.
+const colorSelectOptions = computed(() => {
+  const fromModel = (selectedProductModel.value?.colors || []).map((c) => ({ value: c, label: c }));
+  if (fromModel.length) return fromModel;
+  return knownColors.value.map((c) => ({ value: c, label: c }));
+});
 
 const selectedMotorcycle = computed(() => motorcycles.value.find((m) => m.chassis_number === form.chassis_number) || null);
 
-// A chassis that was typed but doesn't match anything currently in
-// inventory - the form falls back to manual Model/Color entry so it can
-// still be sold (mirrors the desktop app's "add to inventory as SOLD" path).
+// Chassis typed but not in current IN_STOCK list — still sellable when
+// Model + Color are chosen (desktop "add as SOLD" path).
 const isManualChassis = computed(() => !!form.chassis_number && !selectedMotorcycle.value);
 
-const colorOptions = computed(() =>
-  selectedMotorcycle.value ? [{ value: selectedMotorcycle.value.color || '', label: selectedMotorcycle.value.color || '(none)' }] : [],
-);
+const stockHint = computed(() => {
+  const modelName = selectedProductModel.value?.model_name || '';
+  const color = (form.color || '').trim().toUpperCase();
+  if (!modelName || !color) return '';
+  const count = motorcycles.value.filter(
+    (m) => m.model_name === modelName && (m.color || '').toUpperCase() === color,
+  ).length;
+  return `${count} in stock`;
+});
 
 const totalAmount = computed(() => {
   const qty = Number(form.quantity) || 1;
@@ -152,17 +170,13 @@ const NAME_PATTERN = /^[A-Za-z]+( [A-Za-z]+)*$/;
 // isFormValid (drives the submit button) and submit() (shows the error
 // inline if it's somehow triggered anyway, e.g. pressing Enter).
 function firstValidationError() {
+  if (!form.product_model_id) return { field: 'product_model_id', message: 'Model is required.' };
+  if (!form.color) return { field: 'color', message: 'Color is required.' };
   if (!form.chassis_number.trim()) {
     return { field: 'chassis_number', message: 'Chassis number is required.' };
   }
   if (!form.engine_number.trim()) {
     return { field: 'engine_number', message: 'Engine number is required.' };
-  }
-  if (isManualChassis.value) {
-    if (!form.product_model_id) return { field: 'product_model_id', message: 'Model is required.' };
-    if (!form.color) return { field: 'color', message: 'Color is required.' };
-  } else if (!selectedMotorcycle.value?.color) {
-    return { field: 'color', message: 'This motorcycle has no color on record - update it in Inventory first.' };
   }
   const cnicDigits = form.buyer_cnic.replace(/\D/g, '');
   if (cnicDigits.length !== 13) return { field: 'buyer_cnic', message: 'CNIC must be exactly 13 digits.' };
@@ -190,15 +204,9 @@ onMounted(async () => {
   loading.value = false;
 });
 
-async function onChassisChange() {
-  form.product_model_id = '';
-  form.color = '';
-  if (!selectedMotorcycle.value) {
-    form.engine_number = '';
-    return;
-  }
-  form.engine_number = selectedMotorcycle.value.engine_number || '';
-  const data = await getInvoicePricePreview(selectedMotorcycle.value.id);
+async function applyPriceFromModelColor() {
+  if (!form.product_model_id || !form.color) return;
+  const data = await getInvoicePricePreviewByModel(form.product_model_id, form.color);
   if (data.price) {
     form.sale_value = data.price.sale_value;
     form.tax_charged = data.price.tax_charged;
@@ -206,13 +214,34 @@ async function onChassisChange() {
   }
 }
 
-async function onManualModelOrColorChange() {
-  if (!isManualChassis.value || !form.product_model_id || !form.color) return;
-  const data = await getInvoicePricePreviewByModel(form.product_model_id, form.color);
+async function onModelChange() {
+  // Reset color when model changes; prefer first color for that model.
+  const colors = selectedProductModel.value?.colors || [];
+  form.color = colors[0] || '';
+  await applyPriceFromModelColor();
+}
+
+async function onColorChange() {
+  await applyPriceFromModelColor();
+}
+
+async function onChassisChange() {
+  if (!selectedMotorcycle.value) {
+    // Keep Model/Color as chosen by the user for out-of-stock chassis.
+    return;
+  }
+  const bike = selectedMotorcycle.value;
+  form.engine_number = bike.engine_number || '';
+  const match = productModels.value.find((pm) => pm.model_name === bike.model_name);
+  if (match) form.product_model_id = match.id;
+  if (bike.color) form.color = (bike.color || '').toUpperCase();
+  const data = await getInvoicePricePreview(bike.id);
   if (data.price) {
     form.sale_value = data.price.sale_value;
     form.tax_charged = data.price.tax_charged;
     form.further_tax = data.price.further_tax;
+  } else {
+    await applyPriceFromModelColor();
   }
 }
 
@@ -370,55 +399,67 @@ function startNewInvoice() {
             label="Buyer Type" type="select" v-model="form.buyer_type"
             :options="[{ value: 'INDIVIDUAL', label: 'Individual' }, { value: 'DEALER', label: 'Dealer' }]"
           />
-          <FormField
-            label="Payment Mode" type="select" v-model="form.payment_mode"
-            :options="[
-              { value: 'Cash', label: 'Cash' }, { value: 'Card', label: 'Card' },
-              { value: 'Gift Voucher', label: 'Gift Voucher' }, { value: 'Loyalty Card', label: 'Loyalty Card' },
-              { value: 'Mixed', label: 'Mixed' }, { value: 'Cheque', label: 'Cheque' },
-            ]"
-          />
         </div>
 
-        <h3 class="section-title"><i class="fas fa-motorcycle"></i>Motorcycle</h3>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-6 mb-6">
-          <SearchableSelect
-            label="Chassis Number" required allow-custom
-            placeholder="Type full or partial chassis number..."
-            v-model="form.chassis_number" :options="motorcycleOptions"
-            @update:modelValue="onChassisChange"
-            :error="errors.chassis_number?.[0]"
-          />
-          <FormField
-            label="Engine Number" required placeholder="Auto-filled from chassis, or type manually"
-            v-model="form.engine_number" :error="errors.engine_number?.[0]"
-          />
-
-          <template v-if="isManualChassis">
-            <p class="sm:col-span-2 -mt-2 text-sm text-amber-600">
-              <i class="fas fa-info-circle mr-1"></i>Chassis not found in inventory - select a Model and Color to add it as a new sale.
-            </p>
+        <!-- Matches desktop invoice "Product & Payment Details" group exactly -->
+        <section class="product-payment-section mb-8">
+          <header class="product-payment-header">PRODUCT &amp; PAYMENT DETAILS</header>
+          <div class="product-payment-body grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-5">
             <FormField
               label="Model" type="select" required
               v-model="form.product_model_id" :options="productModelOptions"
-              @update:modelValue="onManualModelOrColorChange"
+              @update:modelValue="onModelChange"
               :error="errors.product_model_id?.[0]"
             />
-            <FormField
-              label="Color" type="select" required
-              v-model="form.color" :options="colorSelectOptions"
-              @update:modelValue="onManualModelOrColorChange"
-              :error="errors.color?.[0]"
+            <div>
+              <FormField
+                label="Color" type="select" required
+                v-model="form.color" :options="colorSelectOptions"
+                @update:modelValue="onColorChange"
+                :error="errors.color?.[0]"
+              />
+              <p v-if="stockHint" class="stock-hint">{{ stockHint }}</p>
+            </div>
+
+            <SearchableSelect
+              label="Chassis Number" required allow-custom input-shows-value
+              placeholder="Type chassis number..."
+              v-model="form.chassis_number" :options="motorcycleOptions"
+              @update:modelValue="onChassisChange"
+              :error="errors.chassis_number?.[0]"
             />
-          </template>
-          <FormField
-            v-else
-            label="Color" type="select"
-            :model-value="selectedMotorcycle ? (selectedMotorcycle.color || '') : ''"
-            :options="colorOptions"
-            :error="errors.color?.[0]"
-          />
-        </div>
+            <FormField
+              label="Engine Number" required placeholder="Engine number"
+              v-model="form.engine_number" :error="errors.engine_number?.[0]"
+            />
+
+            <FormField
+              label="Payment Mode" type="select" v-model="form.payment_mode"
+              :options="[
+                { value: 'Cash', label: 'Cash' }, { value: 'Card', label: 'Card' },
+                { value: 'Gift Voucher', label: 'Gift Voucher' }, { value: 'Loyalty Card', label: 'Loyalty Card' },
+                { value: 'Mixed', label: 'Mixed' }, { value: 'Cheque', label: 'Cheque' },
+              ]"
+            />
+            <div>
+              <label class="block text-sm font-semibold text-gray-700 mb-2">Quantity</label>
+              <input
+                type="number"
+                :value="form.quantity"
+                min="1"
+                max="1"
+                readonly
+                disabled
+                class="qty-spin w-full px-4 py-3 border border-gray-300 rounded-lg bg-gray-100 text-gray-600"
+              />
+            </div>
+
+            <p v-if="isManualChassis" class="sm:col-span-2 text-sm text-amber-700 -mt-1">
+              <i class="fas fa-info-circle mr-1"></i>
+              Chassis not in current stock — Model and Color above will create it as a sold frame on submit.
+            </p>
+          </div>
+        </section>
 
         <div class="fbr-advanced mb-8">
           <button
@@ -450,13 +491,6 @@ function startNewInvoice() {
 
         <h3 class="section-title"><i class="fas fa-coins"></i>Pricing</h3>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-6 mb-6">
-          <div>
-            <label class="block text-sm font-semibold text-gray-700 mb-2">Quantity</label>
-            <input
-              type="text" readonly :value="form.quantity"
-              class="w-full px-4 py-3 border border-gray-300 rounded-lg bg-gray-50 text-gray-600"
-            />
-          </div>
           <FormField
             label="Sale Value (per unit, excl. tax)" type="number" required placeholder="0.00"
             v-model="form.sale_value" :error="errors.sale_value?.[0]"
@@ -691,6 +725,35 @@ function startNewInvoice() {
 .btn-submit:focus-visible,
 .btn-cancel:focus-visible { outline: none; box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.25); }
 .btn-submit:disabled { opacity: 0.55; box-shadow: none; }
+
+/* Desktop-matched Product & Payment Details card */
+.product-payment-section {
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid #a7d7b5;
+  background: #f3faf5;
+}
+.product-payment-header {
+  margin: 0;
+  padding: 0.7rem 1.15rem;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #ffffff;
+  background: linear-gradient(135deg, #1e7e4c 0%, #17663d 100%);
+}
+.product-payment-body {
+  padding: 1.25rem 1.15rem 1.35rem;
+}
+.stock-hint {
+  margin-top: 0.35rem;
+  font-size: 0.75rem;
+  color: #1e7e4c;
+  font-weight: 600;
+}
+.qty-spin {
+  cursor: not-allowed;
+}
 
 .fbr-advanced {
   border-radius: 14px;

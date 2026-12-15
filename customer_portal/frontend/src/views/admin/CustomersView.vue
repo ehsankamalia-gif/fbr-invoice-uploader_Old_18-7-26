@@ -9,8 +9,10 @@ const loading = ref(true);
 const customers = ref([]);
 
 onMounted(async () => {
-  const data = await getCustomers();
-  customers.value = data.customers;
+  if (auth.can('view_customers')) {
+    const data = await getCustomers();
+    customers.value = data.customers;
+  }
   loading.value = false;
 });
 </script>
@@ -19,7 +21,7 @@ onMounted(async () => {
   <div>
     <div class="mb-8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
       <div>
-        <h1 class="text-3xl font-bold text-gray-800 mb-2"><i class="fas fa-users mr-3"></i>Credit Customers</h1>
+        <h1 class="text-3xl font-bold text-gray-800 mb-2"><i class="fas fa-users mr-3"></i>Customers</h1>
         <p class="text-gray-600">Manage all your customers</p>
       </div>
       <a
@@ -33,7 +35,7 @@ onMounted(async () => {
 
     <LoadingSpinner v-if="loading" />
 
-    <div v-else class="bg-white rounded-xl p-6 card-shadow">
+    <div v-else-if="auth.can('view_customers')" class="bg-white rounded-xl p-6 card-shadow">
       <div class="overflow-x-auto">
         <table class="w-full">
           <thead>
@@ -43,8 +45,7 @@ onMounted(async () => {
               <th class="text-left py-4 px-4 text-sm font-semibold text-gray-600">Type</th>
               <th class="text-left py-4 px-4 text-sm font-semibold text-gray-600">Phone</th>
               <th class="text-left py-4 px-4 text-sm font-semibold text-gray-600">CNIC</th>
-              <th class="text-left py-4 px-4 text-sm font-semibold text-gray-600">Credit Sales</th>
-              <th class="text-left py-4 px-4 text-sm font-semibold text-gray-600">Outstanding</th>
+              <th class="text-left py-4 px-4 text-sm font-semibold text-gray-600">Address</th>
               <th class="text-left py-4 px-4 text-sm font-semibold text-gray-600">Actions</th>
             </tr>
           </thead>
@@ -60,10 +61,7 @@ onMounted(async () => {
               </td>
               <td class="py-4 px-4 text-sm text-gray-600">{{ item.phone || '-' }}</td>
               <td class="py-4 px-4 text-sm text-gray-500">{{ item.cnic || '-' }}</td>
-              <td class="py-4 px-4 text-sm font-medium text-gray-800">{{ item.credit_sales_count }}</td>
-              <td class="py-4 px-4 text-sm font-bold" :class="item.total_outstanding > 0 ? 'text-red-600' : 'text-green-600'">
-                Rs. {{ item.total_outstanding || 0 }}
-              </td>
+              <td class="py-4 px-4 text-sm text-gray-600">{{ item.address || '-' }}</td>
               <td class="py-4 px-4">
                 <router-link
                   :to="{ name: 'admin-customer-ledger', params: { id: item.id } }"
@@ -81,7 +79,7 @@ onMounted(async () => {
               </td>
             </tr>
             <tr v-if="!customers.length">
-              <td colspan="8" class="py-12 text-center text-gray-500">
+              <td colspan="7" class="py-12 text-center text-gray-500">
                 <i class="fas fa-users fa-3x mb-3 text-gray-300"></i>
                 <p class="text-lg">No customers found</p>
               </td>

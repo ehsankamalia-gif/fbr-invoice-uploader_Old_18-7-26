@@ -1,7 +1,9 @@
 <script setup>
-import { ref, watch } from 'vue';
+import { provide, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useAuthStore } from '../stores/auth';
+import SidebarBranch from '../components/SidebarBranch.vue';
+import { applyMenuTree, menuItemKey, moveMenuItem } from '../utils/menuOrder';
 
 const route = useRoute();
 const router = useRouter();
@@ -27,46 +29,64 @@ function toggleCollapsed() {
   }
 }
 
-const FBR_PORTAL_ROUTES = ['admin-invoices', 'admin-invoice-create', 'admin-fbr-config', 'admin-sales-reports', 'admin-print-document'];
-const SALES_ROUTES = ['admin-advance-bookings', 'admin-quotations', 'admin-sales-reports', 'admin-print-document'];
-const INVENTORY_ROUTES = ['admin-inventory', 'admin-prices', 'admin-captured-data'];
-const fbrPortalOpen = ref(FBR_PORTAL_ROUTES.includes(route.name));
-const salesOpen = ref(SALES_ROUTES.includes(route.name));
-const inventoryOpen = ref(INVENTORY_ROUTES.includes(route.name));
-watch(
-  () => route.name,
-  (name) => {
-    fbrPortalOpen.value = FBR_PORTAL_ROUTES.includes(name);
-    salesOpen.value = SALES_ROUTES.includes(name);
-    inventoryOpen.value = INVENTORY_ROUTES.includes(name);
-  },
-);
+// Pages that are not their own menu row still belong to the menu item they edit.
+const RELATED_ROUTES = {
+  'admin-sales': ['admin-manage-finance-sale-create', 'admin-manage-finance-sale-edit'],
+  'admin-manage-finance-installments': ['admin-manage-finance-installment-create', 'admin-manage-finance-installment-edit'],
+  'admin-manage-finance-ledger': ['admin-manage-finance-ledger-create', 'admin-manage-finance-ledger-edit'],
+  'admin-dealers': ['admin-dealer-create', 'admin-dealer-edit'],
+  'admin-customers': ['admin-customer-summary', 'admin-customer-detail', 'admin-customer-ledger'],
+  'admin-manage-customers': ['admin-manage-customer-create', 'admin-manage-customer-edit'],
+  'admin-manage-product-models': ['admin-manage-product-model-create', 'admin-manage-product-model-edit'],
+};
+const openGroups = ref({});
 
 function isGroupOpen(key) {
-  if (key === 'fbr') return fbrPortalOpen.value;
-  if (key === 'sales') return salesOpen.value;
-  if (key === 'inventory') return inventoryOpen.value;
-  return false;
+  return !!openGroups.value[key];
 }
 function toggleGroup(key) {
-  if (key === 'fbr') fbrPortalOpen.value = !fbrPortalOpen.value;
-  else if (key === 'sales') salesOpen.value = !salesOpen.value;
-  else if (key === 'inventory') inventoryOpen.value = !inventoryOpen.value;
+  openGroups.value = { ...openGroups.value, [key]: !openGroups.value[key] };
+}
+function openGroup(key) {
+  if (!key || key === 'main') return;
+  openGroups.value = { ...openGroups.value, [key]: true };
 }
 
-// Desktop-aligned admin nav: Sales / Inventory / Directory / FBR / Credit / Portal.
-const mainItems = [
+const defaultMainItems = [
   { perm: 'view_dashboard', label: 'Dashboard', icon: 'fas fa-tachometer-alt', routeName: 'admin-dashboard' },
+  {
+    type: 'group', label: 'FBR Management', icon: 'fas fa-file-invoice', openKey: 'fbr',
+    children: [
+      { perm: 'create_invoices', label: 'Create Invoice', icon: 'fas fa-file-invoice-dollar', routeName: 'admin-invoice-create' },
+      { perm: 'view_invoices', label: 'Invoices', icon: 'fas fa-file-invoice', routeName: 'admin-invoices' },
+      { perm: 'manage_fbr_config', label: 'FBR Configuration', icon: 'fas fa-cog', routeName: 'admin-fbr-config' },
+      { perm: 'view_sales_reports', label: 'Sales & FBR Reports', icon: 'fas fa-chart-line', routeName: 'admin-sales-reports' },
+      { perm: 'view_print_document', label: 'Print Document', icon: 'fas fa-print', routeName: 'admin-print-document' },
+      { perm: 'manage_customers', label: 'Customers', icon: 'fas fa-address-book', routeName: 'admin-manage-customers' },
+      { perm: 'manage_product_models', label: 'Product Models', icon: 'fas fa-cogs', routeName: 'admin-manage-product-models' },
+    ],
+  },
+  {
+    type: 'group', label: 'Customer Credit Management', icon: 'fas fa-hand-holding-usd', openKey: 'credit',
+    children: [
+      { perms: ['manage_finance_sales', 'view_sales'], label: 'Credit Sale Entry', icon: 'fas fa-plus-circle', routeName: 'admin-credit-sale-entry' },
+      { perm: 'view_sales', label: 'Credit Sales', icon: 'fas fa-shopping-cart', routeName: 'admin-sales' },
+      { perm: 'view_payments', label: 'Payments', icon: 'fas fa-credit-card', routeName: 'admin-payments' },
+      { perm: 'view_old_credit_ledger', label: 'Old Running Credit', icon: 'fas fa-book-open', routeName: 'admin-old-credit-ledger' },
+      { perm: 'view_finance_credit_ledger', label: 'Advance Separate Finance', icon: 'fas fa-wallet', routeName: 'admin-finance-credit-ledger' },
+      { perm: 'view_combined_ledger', label: 'Combined Ledger', icon: 'fas fa-layer-group', routeName: 'admin-combined-ledger' },
+      { perm: 'manage_finance_installments', label: 'Finance Installments', icon: 'fas fa-hand-holding-usd', routeName: 'admin-manage-finance-installments' },
+      { perm: 'manage_finance_ledger', label: 'Finance Ledger', icon: 'fas fa-book', routeName: 'admin-manage-finance-ledger' },
+      { perm: 'view_spare_ledger', label: 'Spare Parts Ledger', icon: 'fas fa-exchange-alt', routeName: 'admin-spare-ledger-transactions' },
+      { perm: 'view_spare_ledger', label: 'Monthly Report', icon: 'fas fa-calendar-alt', routeName: 'admin-spare-ledger-monthly-report' },
+      { perm: 'view_spare_ledger', label: 'Monthly Summary', icon: 'fas fa-calendar', routeName: 'admin-spare-ledger-monthly-summary' },
+    ],
+  },
   {
     type: 'group', label: 'Sales', icon: 'fas fa-receipt', openKey: 'sales',
     children: [
-      { perm: 'create_invoices', label: 'Create Invoice', icon: 'fas fa-file-invoice-dollar', routeName: 'admin-invoice-create' },
-      { perm: 'view_sales_reports', label: 'Sales & FBR Reports', icon: 'fas fa-chart-line', routeName: 'admin-sales-reports' },
       { perm: 'view_advance_bookings', label: 'Advance Booking', icon: 'fas fa-calendar-check', routeName: 'admin-advance-bookings' },
       { perm: 'view_quotations', label: 'Quotations', icon: 'fas fa-file-alt', routeName: 'admin-quotations' },
-      { perm: 'view_print_document', label: 'Print Document', icon: 'fas fa-print', routeName: 'admin-print-document' },
-      { perm: 'view_sales', label: 'Credit Sales', icon: 'fas fa-shopping-cart', routeName: 'admin-sales' },
-      { perm: 'view_payments', label: 'Payments', icon: 'fas fa-credit-card', routeName: 'admin-payments' },
     ],
   },
   {
@@ -77,40 +97,234 @@ const mainItems = [
       { perm: 'view_captured_data', label: 'Captured Data', icon: 'fas fa-camera', routeName: 'admin-captured-data' },
     ],
   },
-  { perm: 'view_customers', label: 'Customers', icon: 'fas fa-users', routeName: 'admin-customers' },
-  { perm: 'view_dealers', label: 'Dealers', icon: 'fas fa-handshake', routeName: 'admin-dealers' },
-  { perm: 'view_customer_summary', label: 'Customer Summary', icon: 'fas fa-chart-pie', routeName: 'admin-customer-summary' },
   {
-    type: 'group', label: 'FBR Portal', icon: 'fas fa-file-invoice', openKey: 'fbr',
+    type: 'group', label: 'Directory', icon: 'fas fa-address-book', openKey: 'directory',
     children: [
-      { perm: 'view_invoices', label: 'Invoices', icon: 'fas fa-file-invoice', routeName: 'admin-invoices' },
-      { perm: 'manage_fbr_config', label: 'FBR Configuration', icon: 'fas fa-cog', routeName: 'admin-fbr-config' },
+      { perms: ['view_customers', 'view_customer_summary'], label: 'Customers', icon: 'fas fa-users', routeName: 'admin-customers' },
+      { perm: 'view_dealers', label: 'Dealers', icon: 'fas fa-handshake', routeName: 'admin-dealers' },
     ],
   },
   { perm: 'view_transactions', label: 'Transactions', icon: 'fas fa-history', routeName: 'admin-transactions' },
   { perm: 'view_portal_accounts', label: 'Portal Accounts', icon: 'fas fa-user-shield', routeName: 'admin-portal-accounts' },
 ];
 
-const ledgerItems = [
-  { perm: 'view_old_credit_ledger', label: 'Old Running Credit', icon: 'fas fa-book-open', routeName: 'admin-old-credit-ledger' },
-  { perm: 'view_finance_credit_ledger', label: 'Advance Separate Finance', icon: 'fas fa-wallet', routeName: 'admin-finance-credit-ledger' },
-  { perm: 'view_combined_ledger', label: 'Combined Ledger', icon: 'fas fa-layer-group', routeName: 'admin-combined-ledger' },
-  { perm: 'view_spare_ledger', label: 'Spare Parts Ledger', icon: 'fas fa-exchange-alt', routeName: 'admin-spare-ledger-transactions' },
-  { perm: 'view_spare_ledger', label: 'Monthly Report', icon: 'fas fa-calendar-alt', routeName: 'admin-spare-ledger-monthly-report' },
-  { perm: 'view_spare_ledger', label: 'Monthly Summary', icon: 'fas fa-calendar', routeName: 'admin-spare-ledger-monthly-summary' },
-];
+const ORDER_KEY = 'admin_sidebar_order';
 
-const manageItems = [
-  { perm: 'manage_customers', label: 'Customers', icon: 'fas fa-address-book', routeName: 'admin-manage-customers' },
-  { perm: 'manage_product_models', label: 'Product Models', icon: 'fas fa-cogs', routeName: 'admin-manage-product-models' },
-  { perm: 'manage_finance_installments', label: 'Finance Installments', icon: 'fas fa-hand-holding-usd', routeName: 'admin-manage-finance-installments' },
-  { perm: 'manage_finance_ledger', label: 'Finance Ledger', icon: 'fas fa-book', routeName: 'admin-manage-finance-ledger' },
-];
+function readOrder() {
+  try {
+    return JSON.parse(localStorage.getItem(ORDER_KEY) || 'null');
+  } catch (e) {
+    return null;
+  }
+}
+
+const savedOrder = readOrder();
+const mainItems = ref(applyMenuTree(defaultMainItems, savedOrder));
+
+const drag = ref(null);
+const dragOverKey = ref('');
+
+function saveOrder() {
+  const children = {};
+  const placement = {};
+  function walk(list, parentKey) {
+    const keys = [];
+    for (const item of list) {
+      const key = menuItemKey(item);
+      keys.push(key);
+      placement[key] = parentKey;
+      if (item.children) walk(item.children, item.openKey || key);
+    }
+    if (parentKey === 'main') return keys;
+    children[parentKey] = keys;
+    return keys;
+  }
+  const main = walk(mainItems.value, 'main');
+  try {
+    localStorage.setItem(ORDER_KEY, JSON.stringify({
+      main,
+      children,
+      placement,
+    }));
+  } catch (e) {
+    // Order still applies for this visit when storage is blocked.
+  }
+}
+
+function routeMatches(item, name) {
+  return item.routeName === name || RELATED_ROUTES[item.routeName]?.includes(name);
+}
+
+function ancestorKeys(list, key, trail = []) {
+  for (const item of list) {
+    if (menuItemKey(item) === key) return trail;
+    if (item.children) {
+      const found = ancestorKeys(item.children, key, item.openKey ? [...trail, item.openKey] : trail);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+function pathFor(list, name, trail = []) {
+  for (const item of list) {
+    if (routeMatches(item, name)) return trail;
+    if (item.children) {
+      const found = pathFor(item.children, name, item.openKey ? [...trail, item.openKey] : trail);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+function syncGroups(name) {
+  const next = {};
+  for (const key of pathFor(mainItems.value, name) || []) next[key] = true;
+  openGroups.value = next;
+}
+
+syncGroups(route.name);
+watch(() => route.name, syncGroups);
+
+function cloneTree(list) {
+  return list.map((item) => (
+    item.children ? { ...item, children: cloneTree(item.children) } : { ...item }
+  ));
+}
+
+function findNode(list, key) {
+  for (let index = 0; index < list.length; index += 1) {
+    const item = list[index];
+    if (menuItemKey(item) === key) return { list, index, item };
+    if (item.children) {
+      const found = findNode(item.children, key);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+function containsKey(item, key) {
+  if (!item?.children) return false;
+  for (const child of item.children) {
+    if (menuItemKey(child) === key || containsKey(child, key)) return true;
+  }
+  return false;
+}
+
+function moveNode(fromKey, toParentKey, beforeKey) {
+  if (!fromKey || fromKey === toParentKey || fromKey === beforeKey) return false;
+  const items = cloneTree(mainItems.value);
+  const source = findNode(items, fromKey);
+  if (!source) return false;
+  if (source.item.type === 'group' && (toParentKey === source.item.openKey || containsKey(source.item, toParentKey))) return false;
+  const [moved] = source.list.splice(source.index, 1);
+  let targetList = items;
+  if (toParentKey !== 'main') {
+    const parent = findNode(items, toParentKey);
+    if (!parent || parent.item.type !== 'group') return false;
+    if (!parent.item.children) parent.item.children = [];
+    targetList = parent.item.children;
+    openGroup(toParentKey);
+    for (const key of ancestorKeys(items, toParentKey) || []) openGroup(key);
+  }
+  const at = beforeKey ? targetList.findIndex((entry) => menuItemKey(entry) === beforeKey) : -1;
+  if (at < 0) targetList.push(moved);
+  else targetList.splice(at, 0, moved);
+  mainItems.value = items;
+  return true;
+}
+
+function onDragStart(section, item, event) {
+  drag.value = { section, key: menuItemKey(item), isGroup: item.type === 'group' };
+  event.dataTransfer.effectAllowed = 'move';
+  event.dataTransfer.setData('text/plain', menuItemKey(item));
+}
+
+function onDragOver(item) {
+  dragOverKey.value = menuItemKey(item);
+  if (item.type === 'group' && drag.value && drag.value.key !== item.openKey) openGroup(item.openKey);
+}
+
+function finishDrag() {
+  drag.value = null;
+  dragOverKey.value = '';
+}
+
+function parentKeyFrom(section) {
+  if (section === 'main') return 'main';
+  if (section.startsWith('child:')) return section.slice(6);
+  return '';
+}
+
+function onNest(targetGroup) {
+  if (!drag.value || !targetGroup?.openKey) {
+    finishDrag();
+    return;
+  }
+  const fromKey = drag.value.key;
+  const fromParent = parentKeyFrom(drag.value.section);
+  if (!drag.value.isGroup && fromParent === 'main') {
+    finishDrag();
+    return;
+  }
+  if (moveNode(fromKey, targetGroup.openKey, null)) saveOrder();
+  finishDrag();
+}
+
+function onDrop(section, item) {
+  if (!drag.value) {
+    finishDrag();
+    return;
+  }
+  const fromSection = drag.value.section;
+  const fromKey = drag.value.key;
+  const targetKey = menuItemKey(item);
+  const toParent = parentKeyFrom(section);
+  const fromParent = parentKeyFrom(fromSection);
+  if (!toParent || !fromParent) {
+    finishDrag();
+    return;
+  }
+  if (drag.value.isGroup || fromParent !== 'main' || toParent !== 'main') {
+    if (moveNode(fromKey, toParent, targetKey)) saveOrder();
+    finishDrag();
+    return;
+  }
+  mainItems.value = moveMenuItem(mainItems.value, fromKey, targetKey);
+  saveOrder();
+  finishDrag();
+}
+
+function onDragEnd() {
+  drag.value = null;
+  dragOverKey.value = '';
+}
+
+function canNav(item) {
+  if (item.perms?.length) return item.perms.some((code) => auth.can(code));
+  return auth.can(item.perm);
+}
 
 async function logout() {
   await auth.logout();
   router.push({ name: 'admin-login' });
 }
+
+provide('sidebarMenu', {
+  collapsed,
+  dragOverKey,
+  route,
+  canNav,
+  isGroupOpen,
+  toggleGroup,
+  onDragOver,
+  onDrop,
+  onNest,
+  onDragStart,
+  onDragEnd,
+  menuItemKey,
+});
 </script>
 
 <template>
@@ -147,107 +361,7 @@ async function logout() {
       </div>
 
       <nav class="flex-1 p-4 overflow-y-auto">
-        <template v-for="item in mainItems" :key="item.label">
-          <template v-if="item.type === 'group'">
-            <template v-if="collapsed">
-              <router-link
-                v-for="child in item.children.filter((c) => auth.can(c.perm))"
-                :key="child.label"
-                :to="{ name: child.routeName }"
-                class="sidebar-link flex items-center justify-center px-2 py-3 rounded-lg mb-2"
-                :class="{ 'active bg-white/15': route.name === child.routeName }"
-                :title="child.label"
-              >
-                <i :class="child.icon"></i>
-              </router-link>
-            </template>
-            <template v-else>
-              <button
-                v-if="item.children.some((c) => auth.can(c.perm))"
-                type="button"
-                @click="toggleGroup(item.openKey)"
-                class="sidebar-link w-full flex items-center justify-between px-4 py-3 rounded-lg mb-2"
-              >
-                <span class="flex items-center"><i :class="item.icon" class="w-6 mr-3"></i>{{ item.label }}</span>
-                <i class="fas fa-chevron-down text-xs transition-transform" :class="{ 'rotate-180': isGroupOpen(item.openKey) }"></i>
-              </button>
-              <template v-if="isGroupOpen(item.openKey)">
-                <router-link
-                  v-for="child in item.children.filter((c) => auth.can(c.perm))"
-                  :key="child.label"
-                  :to="{ name: child.routeName }"
-                  class="sidebar-link flex items-center pl-10 pr-4 py-2 rounded-lg mb-2 text-sm text-white/80"
-                  :class="{ 'active bg-white/15': route.name === child.routeName }"
-                >
-                  <i :class="child.icon" class="w-5 mr-2"></i>{{ child.label }}
-                </router-link>
-              </template>
-            </template>
-          </template>
-          <router-link
-            v-else-if="item.routeName && auth.can(item.perm)"
-            :to="{ name: item.routeName }"
-            class="sidebar-link flex items-center rounded-lg mb-2"
-            :class="[collapsed ? 'justify-center px-2 py-3' : 'px-4 py-3', { 'active bg-white/15': route.name === item.routeName }]"
-            :title="collapsed ? item.label : ''"
-          >
-            <i :class="[item.icon, { 'w-6 mr-3': !collapsed }]"></i>
-            <span v-if="!collapsed">{{ item.label }}</span>
-          </router-link>
-          <a
-            v-else-if="auth.can(item.perm)"
-            :href="item.href"
-            class="sidebar-link flex items-center rounded-lg mb-2"
-            :class="collapsed ? 'justify-center px-2 py-3' : 'px-4 py-3'"
-            :title="collapsed ? item.label : ''"
-          >
-            <i :class="[item.icon, { 'w-6 mr-3': !collapsed }]"></i>
-            <span v-if="!collapsed">{{ item.label }}</span>
-          </a>
-        </template>
-
-        <template v-if="ledgerItems.some((i) => auth.can(i.perm))">
-          <div class="border-t border-white/10 my-4"></div>
-          <div v-if="!collapsed" class="text-xs uppercase text-white/50 font-semibold mb-2 px-2">Ledgers</div>
-        </template>
-        <template v-for="item in ledgerItems" :key="item.label">
-          <router-link
-            v-if="item.routeName && auth.can(item.perm)"
-            :to="{ name: item.routeName }"
-            class="sidebar-link flex items-center rounded-lg mb-2"
-            :class="[collapsed ? 'justify-center px-2 py-3' : 'px-4 py-3', { 'active bg-white/15': route.name === item.routeName }]"
-            :title="collapsed ? item.label : ''"
-          >
-            <i :class="[item.icon, { 'w-6 mr-3': !collapsed }]"></i>
-            <span v-if="!collapsed">{{ item.label }}</span>
-          </router-link>
-          <a
-            v-else-if="auth.can(item.perm)"
-            :href="item.href"
-            class="sidebar-link flex items-center rounded-lg mb-2"
-            :class="collapsed ? 'justify-center px-2 py-3' : 'px-4 py-3'"
-            :title="collapsed ? item.label : ''"
-          >
-            <i :class="[item.icon, { 'w-6 mr-3': !collapsed }]"></i>
-            <span v-if="!collapsed">{{ item.label }}</span>
-          </a>
-        </template>
-
-        <template v-if="manageItems.some((i) => auth.can(i.perm))">
-          <div class="border-t border-white/10 my-4"></div>
-          <div v-if="!collapsed" class="text-xs uppercase text-white/50 font-semibold mb-2 px-2">Manage Data</div>
-        </template>
-        <router-link
-          v-for="item in manageItems.filter((i) => auth.can(i.perm))"
-          :key="item.label"
-          :to="{ name: item.routeName }"
-          class="sidebar-link flex items-center rounded-lg mb-2"
-          :class="[collapsed ? 'justify-center px-2 py-3' : 'px-4 py-3', { 'active bg-white/15': route.name === item.routeName }]"
-          :title="collapsed ? item.label : ''"
-        >
-          <i :class="[item.icon, { 'w-6 mr-3': !collapsed }]"></i>
-          <span v-if="!collapsed">{{ item.label }}</span>
-        </router-link>
+        <SidebarBranch :items="mainItems" parent-key="main" :depth="0" />
 
         <template v-if="auth.role === 'admin'">
           <div class="border-t border-white/10 my-4"></div>

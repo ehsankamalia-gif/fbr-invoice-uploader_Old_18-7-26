@@ -15,7 +15,6 @@ import AdminLoginView from '../views/admin/LoginView.vue';
 import AdminDashboardView from '../views/admin/DashboardView.vue';
 import NoAccessView from '../views/admin/NoAccessView.vue';
 import CustomersView from '../views/admin/CustomersView.vue';
-import CustomerSummaryView from '../views/admin/CustomerSummaryView.vue';
 import CustomerDetailView from '../views/admin/CustomerDetailView.vue';
 import CustomerLedgerView from '../views/admin/CustomerLedgerView.vue';
 import SalesView from '../views/admin/SalesView.vue';
@@ -31,6 +30,7 @@ import SpareLedgerMonthlySummaryView from '../views/admin/SpareLedgerMonthlySumm
 
 import ManageCustomersView from '../views/admin/ManageCustomersView.vue';
 import CustomerFormView from '../views/admin/CustomerFormView.vue';
+import DealerFormView from '../views/admin/DealerFormView.vue';
 import ManageProductModelsView from '../views/admin/ManageProductModelsView.vue';
 import ProductModelFormView from '../views/admin/ProductModelFormView.vue';
 import MotorcycleFormView from '../views/admin/MotorcycleFormView.vue';
@@ -54,6 +54,7 @@ import AdvanceBookingsView from '../views/admin/AdvanceBookingsView.vue';
 import QuotationsView from '../views/admin/QuotationsView.vue';
 import SalesReportsView from '../views/admin/SalesReportsView.vue';
 import PrintDocumentView from '../views/admin/PrintDocumentView.vue';
+import CreditSaleEntryView from '../views/admin/CreditSaleEntryView.vue';
 
 const routes = [
   { path: '/', redirect: '/login' },
@@ -79,11 +80,12 @@ const routes = [
     children: [
       { path: '', name: 'admin-dashboard', component: AdminDashboardView, meta: { perm: 'view_dashboard' } },
       { path: 'no-access', name: 'admin-no-access', component: NoAccessView },
-      { path: 'customers', name: 'admin-customers', component: CustomersView, meta: { perm: 'view_customers' } },
-      { path: 'customer-summary', name: 'admin-customer-summary', component: CustomerSummaryView, meta: { perm: 'view_customer_summary' } },
+      { path: 'customers', name: 'admin-customers', component: CustomersView, meta: { perms: ['view_customers', 'view_customer_summary'] } },
+      { path: 'customer-summary', redirect: { name: 'admin-customers' } },
       { path: 'customer/:id', name: 'admin-customer-detail', component: CustomerDetailView, props: true, meta: { perm: 'view_customer_summary' } },
       { path: 'customer/:id/ledger', name: 'admin-customer-ledger', component: CustomerLedgerView, props: true, meta: { perm: 'view_customer_summary' } },
       { path: 'sales', name: 'admin-sales', component: SalesView, meta: { perm: 'view_sales' } },
+      { path: 'credit-sale-entry', name: 'admin-credit-sale-entry', component: CreditSaleEntryView, meta: { perms: ['manage_finance_sales', 'view_sales'] } },
       { path: 'payments', name: 'admin-payments', component: AdminPaymentsView, meta: { perm: 'view_payments' } },
       { path: 'inventory', name: 'admin-inventory', component: InventoryView, meta: { perm: 'view_inventory' } },
       { path: 'transactions', name: 'admin-transactions', component: TransactionsView, meta: { perm: 'view_transactions' } },
@@ -123,6 +125,8 @@ const routes = [
 
       { path: 'prices', name: 'admin-prices', component: PricesView, meta: { perm: 'view_prices' } },
       { path: 'dealers', name: 'admin-dealers', component: DealersView, meta: { perm: 'view_dealers' } },
+      { path: 'dealers/create', name: 'admin-dealer-create', component: DealerFormView, meta: { perms: ['manage_dealers', 'manage_customers'] } },
+      { path: 'dealers/:id/edit', name: 'admin-dealer-edit', component: DealerFormView, props: true, meta: { perms: ['manage_dealers', 'manage_customers'] } },
       { path: 'captured-data', name: 'admin-captured-data', component: CapturedDataView, meta: { perm: 'view_captured_data' } },
       { path: 'advance-bookings', name: 'admin-advance-bookings', component: AdvanceBookingsView, meta: { perm: 'view_advance_bookings' } },
       { path: 'quotations', name: 'admin-quotations', component: QuotationsView, meta: { perm: 'view_quotations' } },
@@ -171,6 +175,9 @@ router.beforeEach(async (to) => {
       return { name: 'admin-no-access' };
     }
     if (to.meta.perm && !auth.can(to.meta.perm)) {
+      return { name: 'admin-no-access' };
+    }
+    if (to.meta.perms && !to.meta.perms.some((code) => auth.can(code))) {
       return { name: 'admin-no-access' };
     }
   }

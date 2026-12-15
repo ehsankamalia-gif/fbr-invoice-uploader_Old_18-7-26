@@ -40,11 +40,11 @@ onMounted(async () => {
           <i class="fas fa-download mr-2"></i>Export CSV
         </a>
         <router-link
-          v-if="auth.can('manage_finance_sales')"
-          :to="{ name: 'admin-manage-finance-sale-create' }"
+          v-if="auth.can('manage_finance_sales') || auth.can('view_sales')"
+          :to="{ name: 'admin-credit-sale-entry' }"
           class="inline-flex items-center px-4 py-2 bg-gradient-to-r from-blue-500 to-blue-600 text-white font-medium rounded-lg hover:shadow-lg transition"
         >
-          <i class="fas fa-plus mr-2"></i>Add Sale
+          <i class="fas fa-plus mr-2"></i>Add Credit Sale
         </router-link>
       </div>
     </div>

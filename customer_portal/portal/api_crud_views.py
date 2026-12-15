@@ -13,7 +13,7 @@ from rest_framework import generics
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
-from .api_permissions import HasPortalPermission, IsStaffMember
+from .api_permissions import HasAnyPortalPermission, HasPortalPermission, IsStaffMember
 from .db_utils import refresh_pk_after_insert as _refresh_pk_after_insert
 from .models import (
     Customer, ProductModel, Motorcycle, FinanceCreditSale,
@@ -35,7 +35,7 @@ FK_DELETE_WARNING = (
 
 class CustomerListCreateView(generics.ListCreateAPIView):
     serializer_class = CustomerSerializer
-    permission_classes = [HasPortalPermission('manage_customers')]
+    permission_classes = [HasAnyPortalPermission('manage_customers', 'manage_dealers')]
 
     def get_queryset(self):
         qs = Customer.objects.all().order_by('-id')
@@ -51,7 +51,7 @@ class CustomerListCreateView(generics.ListCreateAPIView):
 class CustomerDetailView(generics.RetrieveUpdateAPIView):
     queryset = Customer.objects.all()
     serializer_class = CustomerSerializer
-    permission_classes = [HasPortalPermission('manage_customers')]
+    permission_classes = [HasAnyPortalPermission('manage_customers', 'manage_dealers')]
 
 
 @api_view(['POST'])

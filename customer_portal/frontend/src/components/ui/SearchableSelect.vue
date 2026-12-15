@@ -12,6 +12,10 @@ const props = defineProps({
   // a literal value instead of being cleared - lets the caller accept a
   // brand-new value (e.g. a chassis not yet in inventory).
   allowCustom: { type: Boolean, default: false },
+  // When true, the text box shows option.value after a dropdown pick
+  // (Enter / click) while the list itself still renders option.label —
+  // used by the invoice chassis field so the input is chassis-only.
+  inputShowsValue: { type: Boolean, default: false },
 });
 const emit = defineEmits(['update:modelValue']);
 
@@ -19,9 +23,9 @@ const query = ref('');
 const open = ref(false);
 const highlightedIndex = ref(-1);
 
-function labelFor(value) {
+function displayFor(value) {
   const match = props.options.find((o) => o.value === value);
-  if (match) return match.label;
+  if (match) return props.inputShowsValue ? match.value : match.label;
   return props.allowCustom ? value || '' : '';
 }
 
@@ -32,20 +36,27 @@ function labelFor(value) {
 watch(
   () => props.modelValue,
   (value) => {
-    const label = labelFor(value);
-    if (query.value !== label) query.value = label;
+    const shown = displayFor(value);
+    if (query.value !== shown) query.value = shown;
   },
   { immediate: true },
 );
 
 const filtered = computed(() => {
   const q = query.value.trim().toLowerCase();
-  const source = q ? props.options.filter((o) => o.label.toLowerCase().includes(q)) : props.options;
+  const source = q
+    ? props.options.filter(
+        (o) =>
+          o.label.toLowerCase().includes(q)
+          || String(o.value || '').toLowerCase().includes(q),
+      )
+    : props.options;
   return source.slice(0, 50);
 });
 
 function selectOption(option) {
-  query.value = option.label;
+  // Input shows chassis (value) when inputShowsValue; dropdown still uses label.
+  query.value = props.inputShowsValue ? option.value : option.label;
   open.value = false;
   highlightedIndex.value = -1;
   emit('update:modelValue', option.value);
@@ -57,7 +68,7 @@ function onInput() {
   // Typing something that no longer matches the selected option updates
   // the emitted value: cleared for a plain select, or kept as a literal
   // custom value when allowCustom lets the caller accept new entries.
-  if (query.value !== labelFor(props.modelValue)) {
+  if (query.value !== displayFor(props.modelValue)) {
     emit('update:modelValue', props.allowCustom ? query.value.trim().toUpperCase() : '');
   }
 }
