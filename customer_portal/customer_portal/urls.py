@@ -13,13 +13,38 @@ Including another URLconf
     1. Import the include() function: from django.urls import include, path
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
+from django.conf import settings
 from django.contrib import admin
 from django.urls import path, re_path, include
 from django.views.generic import RedirectView
+from django.views.static import serve
 
 from portal.spa_views import spa_shell_view
 
+# Prefer the Vite build output dir; fall back to collectstatic output.
+_SPA_STATIC_ROOT = next(
+    (
+        path for path in (
+            *(settings.STATICFILES_DIRS or []),
+            getattr(settings, 'STATIC_ROOT', None),
+        )
+        if path
+    ),
+    settings.BASE_DIR / 'static',
+)
+
 urlpatterns = [
+    # Serve /static/* BEFORE the SPA catch-all. With DJANGO_DEBUG=False,
+    # runserver does not auto-serve STATICFILES_DIRS, so /static/spa/app.js
+    # was falling through to spa_shell_view and returning text/html — which
+    # browsers reject (MIME mismatch) and the portal never boots.
+    re_path(
+        r'^static/(?P<path>.*)$',
+        serve,
+        {'document_root': str(_SPA_STATIC_ROOT)},
+        name='spa_static',
+    ),
+
     # The raw Django admin is kept only as a hidden, superuser-only fallback.
     # Everyday staff/admin work happens in the custom BikeZone admin UI below.
     path('django-admin/', admin.site.urls),

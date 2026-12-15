@@ -1,0 +1,771 @@
+"""Desktop-parity APIs: prices, dealers, captured data, bookings, quotations,
+sales/FBR reports, and print-document lookup. Reads/writes the same MySQL
+tables as the PyQt desktop app (managed=False models)."""
+from __future__ import annotations
+
+import csv
+import datetime as dt
+import io
+import re
+
+from django.db import transaction
+from django.db.models import Count, Q, Sum
+from django.http import HttpResponse
+from django.utils import timezone
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from .api_permissions import HasPortalPermission
+from .models import (
+    AdvanceBooking,
+    AdvanceBookingModelCounter,
+    CapturedData,
+    Customer,
+    Invoice,
+    InvoiceItem,
+    Motorcycle,
+    Price,
+    ProductModel,
+    Quotation,
+    QuotationAccessoryItem,
+    QuotationCounter,
+    QuotationItem,
+)
+from .serializers import PriceSerializer
+
+
+def _now():
+    return timezone.now()
+
+
+def _sanitize_model_code(model_name: str) -> str:
+    code = re.sub(r'[^A-Z0-9]+', '', (model_name or '').upper())
+    return (code[:20] or 'MODEL')
+
+
+def _next_booking_number(model_name: str) -> tuple[str, str, int]:
+    model_code = _sanitize_model_code(model_name)
+    counter = AdvanceBookingModelCounter.objects.filter(model_code=model_code).first()
+    if counter:
+        seq = int(counter.last_seq or 0) + 1
+        counter.last_seq = seq
+        counter.updated_at = _now()
+        counter.save(update_fields=['last_seq', 'updated_at'])
+    else:
+        last = (
+            AdvanceBooking.objects.filter(model_code=model_code)
+            .order_by('-model_seq')
+            .first()
+        )
+        seq = int(last.model_seq or 0) + 1 if last and last.model_seq else 1
+        AdvanceBookingModelCounter.objects.create(
+            model_code=model_code, last_seq=seq, updated_at=_now(),
+        )
+    return f'{model_code}-{seq}', model_code, seq
+
+
+def _next_quotation_number() -> str:
+    counter = QuotationCounter.objects.filter(counter_key='GLOBAL').first()
+    if counter:
+        seq = int(counter.last_seq or 0) + 1
+        counter.last_seq = seq
+        counter.updated_at = _now()
+        counter.save(update_fields=['last_seq', 'updated_at'])
+    else:
+        seq = Quotation.objects.count() + 1
+        QuotationCounter.objects.create(
+            counter_key='GLOBAL', last_seq=seq, updated_at=_now(),
+        )
+    return f'Q-{seq:06d}'
+
+
+# --- Prices -----------------------------------------------------------------
+
+
+class PriceListCreateView(APIView):
+    def get_permissions(self):
+        code = 'view_prices' if self.request.method == 'GET' else 'manage_prices'
+        return [HasPortalPermission(code)()]
+
+    def get(self, request):
+        qs = Price.objects.select_related('product_model').filter(expiration_date__isnull=True)
+        search = (request.GET.get('search') or '').strip()
+        color = (request.GET.get('color') or '').strip().upper()
+        if search:
+            qs = qs.filter(
+                Q(product_model__model_name__icontains=search)
+                | Q(optional_features__icontains=search)
+            )
+        rows = []
+        for p in qs.order_by('product_model__model_name'):
+            colors = ''
+            if isinstance(p.optional_features, dict):
+                colors = str(p.optional_features.get('colors') or '')
+            if color and color not in colors.upper():
+                continue
+            rows.append({
+                'id': p.id,
+                'product_model': p.product_model_id,
+                'model_name': p.product_model.model_name if p.product_model else '',
+                'colors': colors,
+                'base_price': p.base_price,
+                'tax_amount': p.tax_amount,
+                'levy_amount': p.levy_amount,
+                'total_price': p.total_price,
+                'effective_date': p.effective_date,
+                'currency': p.currency,
+            })
+        return Response({'prices': rows, 'count': len(rows)})
+
+    def post(self, request):
+        serializer = PriceSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        price = serializer.save()
+        return Response(PriceSerializer(price).data, status=201)
+
+
+class PriceDetailView(APIView):
+    permission_classes = [HasPortalPermission('manage_prices')]
+
+    def get_object(self, pk):
+        return Price.objects.select_related('product_model').filter(pk=pk).first()
+
+    def get(self, request, pk):
+        price = self.get_object(pk)
+        if not price:
+            return Response({'detail': 'Not found.'}, status=404)
+        return Response(PriceSerializer(price).data)
+
+    def put(self, request, pk):
+        price = self.get_object(pk)
+        if not price:
+            return Response({'detail': 'Not found.'}, status=404)
+        serializer = PriceSerializer(price, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data)
+
+    def delete(self, request, pk):
+        price = self.get_object(pk)
+        if not price:
+            return Response({'detail': 'Not found.'}, status=404)
+        price.expiration_date = _now()
+        price.save(update_fields=['expiration_date'])
+        return Response({'ok': True})
+
+
+# --- Dealers (Customer.type == DEALER) --------------------------------------
+
+
+@api_view(['GET'])
+@permission_classes([HasPortalPermission('view_dealers')])
+def dealers_list_view(request):
+    search = (request.GET.get('search') or '').strip()
+    qs = Customer.objects.filter(is_deleted=False, type=Customer.DEALER)
+    if search:
+        qs = qs.filter(
+            Q(name__icontains=search)
+            | Q(business_name__icontains=search)
+            | Q(cnic__icontains=search)
+            | Q(phone__icontains=search)
+            | Q(address__icontains=search)
+        )
+    dealers = [
+        {
+            'id': c.id,
+            'name': c.name,
+            'business_name': c.business_name or '',
+            'contact_name': c.name,
+            'cnic': c.cnic,
+            'phone': c.phone or '',
+            'address': c.address or '',
+            'ntn': c.ntn or '',
+            'converted_to_customer_at': c.converted_to_customer_at,
+        }
+        for c in qs.order_by('business_name', 'name')
+    ]
+    return Response({'dealers': dealers, 'count': len(dealers)})
+
+
+# --- Captured data ----------------------------------------------------------
+
+
+@api_view(['GET'])
+@permission_classes([HasPortalPermission('view_captured_data')])
+def captured_data_list_view(request):
+    search = (request.GET.get('search') or '').strip()
+    qs = CapturedData.objects.filter(is_deleted=False)
+    if search:
+        qs = qs.filter(
+            Q(name__icontains=search)
+            | Q(cnic__icontains=search)
+            | Q(cell__icontains=search)
+            | Q(chassis_number__icontains=search)
+            | Q(engine_number__icontains=search)
+            | Q(model__icontains=search)
+        )
+    rows = [
+        {
+            'id': r.id,
+            'name': r.name or '',
+            'father': r.father or '',
+            'cnic': r.cnic or '',
+            'cell': r.cell or '',
+            'chassis_number': r.chassis_number or '',
+            'engine_number': r.engine_number or '',
+            'model': r.model or '',
+            'color': r.color or '',
+            'address': r.address or '',
+            'created_at': r.created_at,
+        }
+        for r in qs.order_by('-created_at')[:500]
+    ]
+    return Response({'rows': rows, 'count': len(rows)})
+
+
+@api_view(['POST'])
+@permission_classes([HasPortalPermission('manage_captured_data')])
+def captured_data_soft_delete_view(request, pk):
+    row = CapturedData.objects.filter(pk=pk, is_deleted=False).first()
+    if not row:
+        return Response({'detail': 'Not found.'}, status=404)
+    row.is_deleted = True
+    row.save(update_fields=['is_deleted'])
+    return Response({'ok': True})
+
+
+# --- Inventory (enhanced) ---------------------------------------------------
+
+
+@api_view(['GET'])
+@permission_classes([HasPortalPermission('view_inventory')])
+def inventory_enhanced_view(request):
+    search = (request.GET.get('search') or '').strip()
+    status = (request.GET.get('status') or 'All').strip()
+    model_name = (request.GET.get('model') or '').strip()
+    color = (request.GET.get('color') or '').strip().upper()
+
+    qs = Motorcycle.objects.select_related('product_model').all()
+    if search:
+        qs = qs.filter(
+            Q(chassis_number__icontains=search)
+            | Q(engine_number__icontains=search)
+            | Q(color__icontains=search)
+            | Q(product_model__model_name__icontains=search)
+        )
+    if status in ('IN_STOCK', 'SOLD'):
+        qs = qs.filter(status=status)
+    if model_name and model_name != 'All Models':
+        qs = qs.filter(product_model__model_name=model_name)
+    if color and color != 'ALL COLORS':
+        qs = qs.filter(color__iexact=color)
+
+    filtered_total = qs.count()
+    bikes = list(qs.order_by('product_model__model_name', 'chassis_number')[:500])
+
+    # Status chips stay search/model/color scoped (not status-scoped)
+    status_base = Motorcycle.objects.select_related('product_model').all()
+    if search:
+        status_base = status_base.filter(
+            Q(chassis_number__icontains=search)
+            | Q(engine_number__icontains=search)
+            | Q(color__icontains=search)
+            | Q(product_model__model_name__icontains=search)
+        )
+    if model_name and model_name != 'All Models':
+        status_base = status_base.filter(product_model__model_name=model_name)
+    if color and color != 'ALL COLORS':
+        status_base = status_base.filter(color__iexact=color)
+    status_counts = dict(
+        status_base.values_list('status').annotate(c=Count('id')).values_list('status', 'c')
+    )
+    in_stock = status_counts.get('IN_STOCK', 0)
+    sold = status_counts.get('SOLD', 0)
+
+    model_counts = list(
+        qs.values('product_model__model_name')
+        .annotate(count=Count('id'))
+        .order_by('-count')
+    )
+    models = list(
+        ProductModel.objects.order_by('model_name').values_list('model_name', flat=True)
+    )
+    colors = sorted({
+        (c or '').strip().upper()
+        for c in Motorcycle.objects.exclude(color__isnull=True).exclude(color='')
+        .values_list('color', flat=True).distinct()
+        if (c or '').strip()
+    })
+
+    motorcycles = [
+        {
+            'id': m.id,
+            'chassis_number': m.chassis_number,
+            'engine_number': m.engine_number,
+            'model_name': m.product_model.model_name if m.product_model else '',
+            'color': m.color or '',
+            'status': m.status,
+            'status_label': 'In Stock' if m.status == 'IN_STOCK' else (
+                'Sold' if m.status == 'SOLD' else m.status
+            ),
+        }
+        for m in bikes
+    ]
+    return Response({
+        'motorcycles': motorcycles,
+        'filtered_total': filtered_total,
+        'shown': len(motorcycles),
+        'summary': {
+            'total': in_stock + sold,
+            'in_stock': in_stock,
+            'sold': sold,
+            'by_model': [
+                {'model': r['product_model__model_name'] or '(No Model)', 'count': r['count']}
+                for r in model_counts
+            ],
+        },
+        'filters': {
+            'models': ['All Models'] + list(models),
+            'colors': ['All Colors'] + colors,
+        },
+    })
+
+
+@api_view(['GET'])
+@permission_classes([HasPortalPermission('view_inventory')])
+def inventory_export_csv_view(request):
+    search = (request.GET.get('search') or '').strip()
+    status = (request.GET.get('status') or 'All').strip()
+    model_name = (request.GET.get('model') or '').strip()
+    color = (request.GET.get('color') or '').strip().upper()
+    qs = Motorcycle.objects.select_related('product_model').all()
+    if search:
+        qs = qs.filter(
+            Q(chassis_number__icontains=search)
+            | Q(engine_number__icontains=search)
+            | Q(color__icontains=search)
+            | Q(product_model__model_name__icontains=search)
+        )
+    if status in ('IN_STOCK', 'SOLD'):
+        qs = qs.filter(status=status)
+    if model_name and model_name != 'All Models':
+        qs = qs.filter(product_model__model_name=model_name)
+    if color and color != 'ALL COLORS':
+        qs = qs.filter(color__iexact=color)
+
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(['Chassis', 'Engine', 'Model', 'Color', 'Status'])
+    for m in qs.order_by('product_model__model_name', 'chassis_number')[:5000]:
+        label = 'In Stock' if m.status == 'IN_STOCK' else (
+            'Sold' if m.status == 'SOLD' else (m.status or '')
+        )
+        writer.writerow([
+            m.chassis_number, m.engine_number,
+            m.product_model.model_name if m.product_model else '',
+            m.color or '', label,
+        ])
+    out = HttpResponse(buf.getvalue(), content_type='text/csv')
+    out['Content-Disposition'] = 'attachment; filename="inventory.csv"'
+    return out
+
+
+# --- Advance bookings -------------------------------------------------------
+
+
+@api_view(['GET', 'POST'])
+@permission_classes([HasPortalPermission('view_advance_bookings')])
+def advance_bookings_view(request):
+    if request.method == 'GET':
+        search = (request.GET.get('search') or '').strip()
+        status = (request.GET.get('status') or '').strip().upper()
+        qs = AdvanceBooking.objects.all()
+        if search:
+            qs = qs.filter(
+                Q(booking_number__icontains=search)
+                | Q(customer_name__icontains=search)
+                | Q(customer_phone__icontains=search)
+                | Q(motorcycle_model__icontains=search)
+            )
+        if status in ('ACTIVE', 'DELIVERED', 'CANCELLED'):
+            qs = qs.filter(status=status)
+        rows = [
+            {
+                'id': b.id,
+                'booking_number': b.booking_number,
+                'created_at': b.created_at,
+                'customer_name': b.customer_name,
+                'customer_phone': b.customer_phone or '',
+                'motorcycle_model': b.motorcycle_model,
+                'color': b.color,
+                'total_price': b.total_price,
+                'advance_paid': b.advance_paid,
+                'balance_amount': b.balance_amount,
+                'delivery_paid': b.delivery_paid,
+                'status': b.status,
+                'delivered_at': b.delivered_at,
+            }
+            for b in qs.order_by('-created_at')[:500]
+        ]
+        active = AdvanceBooking.objects.filter(status='ACTIVE').count()
+        advances = AdvanceBooking.objects.filter(status='ACTIVE').aggregate(
+            s=Sum('advance_remaining')
+        )['s'] or 0
+        pending = AdvanceBooking.objects.filter(status='ACTIVE').aggregate(
+            s=Sum('balance_amount')
+        )['s'] or 0
+        return Response({
+            'bookings': rows,
+            'stats': {
+                'active': active,
+                'advances_held': advances,
+                'pending_balance': pending,
+                'delivered': AdvanceBooking.objects.filter(status='DELIVERED').count(),
+            },
+        })
+
+    if not request.user.is_superuser and not request.user.has_perm('portal.manage_advance_bookings'):
+        return Response({'detail': 'Permission denied.'}, status=403)
+
+    data = request.data
+    name = str(data.get('customer_name') or '').strip().upper()
+    model = str(data.get('motorcycle_model') or '').strip().upper()
+    color = str(data.get('color') or '').strip().upper()
+    try:
+        total_price = float(data.get('total_price') or 0)
+        advance_paid = float(data.get('advance_paid') or 0)
+    except (TypeError, ValueError):
+        return Response({'detail': 'Invalid price amounts.'}, status=400)
+    phone = str(data.get('customer_phone') or '').strip()
+
+    if not name:
+        return Response({'detail': 'Customer Name is required.'}, status=400)
+    if not model:
+        return Response({'detail': 'Motorcycle Model is required.'}, status=400)
+    if not color:
+        return Response({'detail': 'Color is required.'}, status=400)
+    if total_price <= 0:
+        return Response({'detail': 'Total Price must be greater than zero.'}, status=400)
+    if advance_paid < 0 or advance_paid > total_price:
+        return Response({'detail': 'Advance Amount is invalid.'}, status=400)
+
+    with transaction.atomic():
+        booking_number, model_code, model_seq = _next_booking_number(model)
+        booking = AdvanceBooking(
+            booking_number=booking_number,
+            created_at=_now(),
+            customer_name=name,
+            customer_phone=phone,
+            motorcycle_model=model,
+            model_code=model_code,
+            model_seq=model_seq,
+            color=color,
+            total_price=total_price,
+            advance_paid=advance_paid,
+            balance_amount=total_price - advance_paid,
+            delivery_paid=0.0,
+            status='ACTIVE',
+            advance_remaining=advance_paid,
+            advance_applied=0.0,
+        )
+        booking.save()
+
+    return Response({
+        'id': booking.id,
+        'booking_number': booking.booking_number,
+        'status': booking.status,
+    }, status=201)
+
+
+@api_view(['POST'])
+@permission_classes([HasPortalPermission('manage_advance_bookings')])
+def advance_booking_action_view(request, booking_number):
+    booking = AdvanceBooking.objects.filter(booking_number=booking_number).first()
+    if not booking:
+        return Response({'detail': 'Not found.'}, status=404)
+    action = (request.data.get('action') or '').strip().lower()
+    if action == 'deliver':
+        try:
+            delivery_paid = float(request.data.get('delivery_paid') or booking.balance_amount or 0)
+        except (TypeError, ValueError):
+            delivery_paid = booking.balance_amount or 0
+        booking.status = 'DELIVERED'
+        booking.delivered_at = _now()
+        booking.delivery_paid = delivery_paid
+        booking.balance_amount = 0
+        booking.save()
+    elif action == 'cancel':
+        booking.status = 'CANCELLED'
+        booking.save(update_fields=['status'])
+    elif action == 'reactivate':
+        booking.status = 'ACTIVE'
+        booking.delivered_at = None
+        booking.save(update_fields=['status', 'delivered_at'])
+    else:
+        return Response({'detail': 'Unknown action.'}, status=400)
+    return Response({'ok': True, 'status': booking.status})
+
+
+# --- Quotations -------------------------------------------------------------
+
+
+@api_view(['GET', 'POST'])
+@permission_classes([HasPortalPermission('view_quotations')])
+def quotations_view(request):
+    if request.method == 'GET':
+        search = (request.GET.get('search') or '').strip()
+        qs = Quotation.objects.all()
+        if search:
+            qs = qs.filter(
+                Q(quotation_number__icontains=search)
+                | Q(customer_name__icontains=search)
+                | Q(customer_phone__icontains=search)
+            )
+        rows = [
+            {
+                'id': q.id,
+                'quotation_number': q.quotation_number,
+                'created_at': q.created_at,
+                'customer_name': q.customer_name,
+                'customer_phone': q.customer_phone or '',
+                'subtotal': q.subtotal,
+                'discount_amount': q.discount_amount,
+                'total_amount': q.total_amount,
+                'status': q.status,
+            }
+            for q in qs.order_by('-created_at')[:500]
+        ]
+        return Response({'quotations': rows, 'count': len(rows)})
+
+    if not request.user.is_superuser and not request.user.has_perm('portal.manage_quotations'):
+        return Response({'detail': 'Permission denied.'}, status=403)
+
+    data = request.data
+    name = str(data.get('customer_name') or '').strip().upper()
+    if not name:
+        return Response({'detail': 'Customer Name is required.'}, status=400)
+    items = data.get('items') or []
+    if not items:
+        return Response({'detail': 'At least one line item is required.'}, status=400)
+
+    validated = []
+    for idx, raw in enumerate(items, start=1):
+        model = str(raw.get('motorcycle_model') or '').strip().upper()
+        color = str(raw.get('color') or '').strip().upper()
+        try:
+            qty = float(raw.get('quantity') or 0)
+            unit = float(raw.get('unit_price') or 0)
+        except (TypeError, ValueError):
+            return Response({'detail': f'Line {idx}: invalid numbers.'}, status=400)
+        if not model or qty <= 0 or unit <= 0:
+            return Response({'detail': f'Line {idx}: model, quantity, and unit price are required.'}, status=400)
+        validated.append({
+            'line_no': idx,
+            'motorcycle_model': model,
+            'color': color,
+            'quantity': qty,
+            'unit_price': unit,
+            'line_total': round(qty * unit, 2),
+        })
+
+    accessories = []
+    for idx, raw in enumerate(data.get('accessory_items') or [], start=1):
+        item_name = str(raw.get('item_name') or '').strip().upper()
+        try:
+            qty = float(raw.get('quantity') or 0)
+            unit = float(raw.get('unit_price') or 0)
+        except (TypeError, ValueError):
+            return Response({'detail': f'Accessory {idx}: invalid numbers.'}, status=400)
+        if not item_name or qty <= 0 or unit < 0:
+            return Response({'detail': f'Accessory {idx}: invalid.'}, status=400)
+        accessories.append({
+            'line_no': idx,
+            'item_name': item_name,
+            'quantity': qty,
+            'unit_price': unit,
+            'line_total': round(qty * unit, 2),
+        })
+
+    moto_sub = round(sum(i['line_total'] for i in validated), 2)
+    acc_sub = round(sum(i['line_total'] for i in accessories), 2)
+    subtotal = round(moto_sub + acc_sub, 2)
+    try:
+        discount = float(data.get('discount_amount') or 0)
+    except (TypeError, ValueError):
+        discount = 0
+    if discount < 0 or discount > subtotal:
+        return Response({'detail': 'Discount is invalid.'}, status=400)
+
+    with transaction.atomic():
+        qnum = _next_quotation_number()
+        now = _now()
+        quotation = Quotation(
+            quotation_number=qnum,
+            created_at=now,
+            updated_at=now,
+            customer_name=name,
+            customer_phone=str(data.get('customer_phone') or '').strip(),
+            customer_address=str(data.get('customer_address') or '').strip().upper(),
+            subtotal=subtotal,
+            accessories_subtotal=acc_sub,
+            discount_amount=discount,
+            total_amount=round(subtotal - discount, 2),
+            notes=str(data.get('notes') or '').strip(),
+            status='PENDING',
+            created_by=getattr(request.user, 'username', None),
+        )
+        quotation.save()
+        for item in validated:
+            QuotationItem(quotation=quotation, **item).save()
+        for item in accessories:
+            QuotationAccessoryItem(quotation=quotation, **item).save()
+
+    return Response({
+        'id': quotation.id,
+        'quotation_number': quotation.quotation_number,
+        'total_amount': quotation.total_amount,
+    }, status=201)
+
+
+@api_view(['GET', 'POST'])
+@permission_classes([HasPortalPermission('view_quotations')])
+def quotation_detail_view(request, quotation_number):
+    quotation = Quotation.objects.filter(quotation_number=quotation_number).first()
+    if not quotation:
+        return Response({'detail': 'Not found.'}, status=404)
+
+    if request.method == 'GET':
+        items = list(QuotationItem.objects.filter(quotation=quotation).order_by('line_no'))
+        accessories = list(QuotationAccessoryItem.objects.filter(quotation=quotation).order_by('line_no'))
+        return Response({
+            'id': quotation.id,
+            'quotation_number': quotation.quotation_number,
+            'created_at': quotation.created_at,
+            'customer_name': quotation.customer_name,
+            'customer_phone': quotation.customer_phone or '',
+            'customer_address': quotation.customer_address or '',
+            'subtotal': quotation.subtotal,
+            'accessories_subtotal': quotation.accessories_subtotal,
+            'discount_amount': quotation.discount_amount,
+            'total_amount': quotation.total_amount,
+            'notes': quotation.notes or '',
+            'status': quotation.status,
+            'items': [
+                {
+                    'motorcycle_model': i.motorcycle_model,
+                    'color': i.color or '',
+                    'quantity': i.quantity,
+                    'unit_price': i.unit_price,
+                    'line_total': i.line_total,
+                }
+                for i in items
+            ],
+            'accessory_items': [
+                {
+                    'item_name': a.item_name,
+                    'quantity': a.quantity,
+                    'unit_price': a.unit_price,
+                    'line_total': a.line_total,
+                }
+                for a in accessories
+            ],
+        })
+
+    if not request.user.is_superuser and not request.user.has_perm('portal.manage_quotations'):
+        return Response({'detail': 'Permission denied.'}, status=403)
+    action = (request.data.get('action') or '').strip().lower()
+    if action == 'cancel':
+        quotation.status = 'CANCELLED'
+    elif action == 'reactivate':
+        quotation.status = 'PENDING'
+    else:
+        return Response({'detail': 'Unknown action.'}, status=400)
+    quotation.updated_at = _now()
+    quotation.save(update_fields=['status', 'updated_at'])
+    return Response({'ok': True, 'status': quotation.status})
+
+
+# --- Sales & FBR reports + print document -----------------------------------
+
+
+@api_view(['GET'])
+@permission_classes([HasPortalPermission('view_sales_reports')])
+def sales_reports_view(request):
+    search = (request.GET.get('search') or '').strip()
+    status = (request.GET.get('status') or '').strip().upper()
+    date_from = (request.GET.get('date_from') or '').strip()
+    date_to = (request.GET.get('date_to') or '').strip()
+
+    qs = Invoice.objects.select_related('customer').prefetch_related('items__motorcycle').all()
+    if search:
+        qs = qs.filter(
+            Q(invoice_number__icontains=search)
+            | Q(fbr_invoice_number__icontains=search)
+            | Q(customer__name__icontains=search)
+            | Q(items__motorcycle__chassis_number__icontains=search)
+            | Q(items__motorcycle__engine_number__icontains=search)
+            | Q(items__item_name__icontains=search)
+        ).distinct()
+    if status in ('PENDING', 'SYNCED', 'FAILED'):
+        qs = qs.filter(sync_status=status)
+    if date_from:
+        qs = qs.filter(datetime__date__gte=date_from)
+    if date_to:
+        qs = qs.filter(datetime__date__lte=date_to)
+
+    summary = {
+        'total': Invoice.objects.count(),
+        'synced': Invoice.objects.filter(sync_status='SYNCED').count(),
+        'pending': Invoice.objects.filter(sync_status='PENDING').count(),
+        'failed': Invoice.objects.filter(sync_status='FAILED').count(),
+    }
+
+    rows = []
+    for inv in qs.order_by('-datetime')[:500]:
+        item = next(iter(inv.items.all()), None)
+        bike = item.motorcycle if item else None
+        rows.append({
+            'id': inv.id,
+            'datetime': inv.datetime,
+            'invoice_number': inv.invoice_number,
+            'fbr_invoice_number': inv.fbr_invoice_number or '',
+            'buyer': inv.customer.name if inv.customer else '',
+            'chassis': bike.chassis_number if bike else '',
+            'engine': bike.engine_number if bike else '',
+            'total': inv.total_amount,
+            'status': inv.sync_status,
+        })
+    return Response({'invoices': rows, 'summary': summary, 'count': len(rows)})
+
+
+@api_view(['GET'])
+@permission_classes([HasPortalPermission('view_print_document')])
+def print_document_lookup_view(request):
+    chassis = (request.GET.get('chassis') or '').strip().upper()
+    if not chassis:
+        return Response({'detail': 'chassis query param is required.'}, status=400)
+    item = (
+        InvoiceItem.objects.select_related('invoice', 'invoice__customer', 'motorcycle')
+        .filter(motorcycle__chassis_number__iexact=chassis)
+        .order_by('-invoice__datetime')
+        .first()
+    )
+    if not item or not item.invoice:
+        return Response({'detail': 'No invoice found for that chassis.'}, status=404)
+    inv = item.invoice
+    bike = item.motorcycle
+    return Response({
+        'invoice_number': inv.invoice_number,
+        'fbr_invoice_number': inv.fbr_invoice_number or '',
+        'sync_status': inv.sync_status,
+        'datetime': inv.datetime,
+        'buyer': inv.customer.name if inv.customer else '',
+        'buyer_cnic': inv.customer.cnic if inv.customer else '',
+        'chassis': bike.chassis_number if bike else chassis,
+        'engine': bike.engine_number if bike else '',
+        'model': item.item_name or '',
+        'total': inv.total_amount,
+        'sale_value': inv.total_sale_value,
+        'tax_charged': inv.total_tax_charged,
+    })

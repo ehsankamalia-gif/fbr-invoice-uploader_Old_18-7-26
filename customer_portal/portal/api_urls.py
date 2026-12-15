@@ -1,6 +1,9 @@
 from django.urls import path
 
-from . import api_views, api_crud_views, api_fbr_config_views, api_invoice_views, api_staff_views
+from . import (
+    api_views, api_crud_views, api_fbr_config_views, api_invoice_views,
+    api_staff_views, api_parity_views,
+)
 
 urlpatterns = [
     path('auth/session/', api_views.session_view, name='api_session'),
@@ -79,4 +82,25 @@ urlpatterns = [
     path('admin/staff/<int:user_id>/permissions/', api_staff_views.StaffPermissionsView.as_view(), name='api_staff_permissions'),
     path('admin/staff/<int:user_id>/toggle-active/', api_staff_views.staff_toggle_active_view, name='api_staff_toggle_active'),
     path('admin/staff/<int:user_id>/reset-password/', api_staff_views.staff_reset_password_view, name='api_staff_reset_password'),
+
+    # --- Desktop parity modules ---
+    path('admin/inventory/enhanced/', api_parity_views.inventory_enhanced_view, name='api_inventory_enhanced'),
+    path('admin/inventory/export.csv', api_parity_views.inventory_export_csv_view, name='api_inventory_export_csv'),
+
+    path('admin/prices/', api_parity_views.PriceListCreateView.as_view(), name='api_prices'),
+    path('admin/prices/<int:pk>/', api_parity_views.PriceDetailView.as_view(), name='api_price_detail'),
+
+    path('admin/dealers/', api_parity_views.dealers_list_view, name='api_dealers'),
+
+    path('admin/captured-data/', api_parity_views.captured_data_list_view, name='api_captured_data'),
+    path('admin/captured-data/<int:pk>/soft-delete/', api_parity_views.captured_data_soft_delete_view, name='api_captured_data_soft_delete'),
+
+    path('admin/advance-bookings/', api_parity_views.advance_bookings_view, name='api_advance_bookings'),
+    path('admin/advance-bookings/<str:booking_number>/action/', api_parity_views.advance_booking_action_view, name='api_advance_booking_action'),
+
+    path('admin/quotations/', api_parity_views.quotations_view, name='api_quotations'),
+    path('admin/quotations/<str:quotation_number>/', api_parity_views.quotation_detail_view, name='api_quotation_detail'),
+
+    path('admin/sales-reports/', api_parity_views.sales_reports_view, name='api_sales_reports'),
+    path('admin/print-document/', api_parity_views.print_document_lookup_view, name='api_print_document'),
 ]

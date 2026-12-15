@@ -16,7 +16,7 @@ from rest_framework.validators import UniqueValidator
 from .models import (
     Customer, ProductModel, Motorcycle, FinanceCreditSale,
     FinanceInstallment, FinanceLedger, CustomerPortalAuth,
-    Invoice, InvoiceItem, FBRConfiguration,
+    Invoice, InvoiceItem, FBRConfiguration, Price,
 )
 from .permissions import get_profile
 
@@ -42,6 +42,23 @@ class ProductModelSerializer(serializers.ModelSerializer):
         model = ProductModel
         fields = ['id', 'model_name', 'make', 'engine_capacity', 'pct_code', 'item_code']
         read_only_fields = ['id']
+
+
+class PriceSerializer(serializers.ModelSerializer):
+    model_name = serializers.CharField(source='product_model.model_name', read_only=True)
+
+    class Meta:
+        model = Price
+        fields = [
+            'id', 'product_model', 'model_name', 'base_price', 'tax_amount',
+            'levy_amount', 'total_price', 'optional_features', 'effective_date',
+            'expiration_date', 'currency',
+        ]
+        read_only_fields = ['id']
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['product_model'].queryset = ProductModel.objects.order_by('model_name')
 
 
 class MotorcycleSerializer(serializers.ModelSerializer):

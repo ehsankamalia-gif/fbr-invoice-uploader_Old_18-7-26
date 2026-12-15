@@ -47,6 +47,13 @@ import StaffPermissionsView from '../views/admin/StaffPermissionsView.vue';
 import InvoicesView from '../views/admin/InvoicesView.vue';
 import InvoiceFormView from '../views/admin/InvoiceFormView.vue';
 import FBRConfigView from '../views/admin/FBRConfigView.vue';
+import PricesView from '../views/admin/PricesView.vue';
+import DealersView from '../views/admin/DealersView.vue';
+import CapturedDataView from '../views/admin/CapturedDataView.vue';
+import AdvanceBookingsView from '../views/admin/AdvanceBookingsView.vue';
+import QuotationsView from '../views/admin/QuotationsView.vue';
+import SalesReportsView from '../views/admin/SalesReportsView.vue';
+import PrintDocumentView from '../views/admin/PrintDocumentView.vue';
 
 const routes = [
   { path: '/', redirect: '/login' },
@@ -113,6 +120,14 @@ const routes = [
       { path: 'invoices', name: 'admin-invoices', component: InvoicesView, meta: { perm: 'view_invoices' } },
       { path: 'invoices/create', name: 'admin-invoice-create', component: InvoiceFormView, meta: { perm: 'create_invoices' } },
       { path: 'invoices/fbr-config', name: 'admin-fbr-config', component: FBRConfigView, meta: { perm: 'manage_fbr_config' } },
+
+      { path: 'prices', name: 'admin-prices', component: PricesView, meta: { perm: 'view_prices' } },
+      { path: 'dealers', name: 'admin-dealers', component: DealersView, meta: { perm: 'view_dealers' } },
+      { path: 'captured-data', name: 'admin-captured-data', component: CapturedDataView, meta: { perm: 'view_captured_data' } },
+      { path: 'advance-bookings', name: 'admin-advance-bookings', component: AdvanceBookingsView, meta: { perm: 'view_advance_bookings' } },
+      { path: 'quotations', name: 'admin-quotations', component: QuotationsView, meta: { perm: 'view_quotations' } },
+      { path: 'sales-reports', name: 'admin-sales-reports', component: SalesReportsView, meta: { perm: 'view_sales_reports' } },
+      { path: 'print-document', name: 'admin-print-document', component: PrintDocumentView, meta: { perm: 'view_print_document' } },
 
       { path: 'portal-auths', name: 'admin-portal-accounts', component: PortalAccountsView, meta: { perm: 'view_portal_accounts' } },
       { path: 'portal-auths/create', name: 'admin-portal-account-create', component: PortalAccountFormView, meta: { perm: 'manage_portal_accounts' } },

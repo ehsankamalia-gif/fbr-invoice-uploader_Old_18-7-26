@@ -69,7 +69,7 @@ REST_FRAMEWORK = {
 
 # Bumped on each frontend build; used as a cache-busting query param on the
 # SPA's built assets (see templates/spa/shell.html).
-SPA_BUILD_VERSION = '22'
+SPA_BUILD_VERSION = '23'
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
@@ -177,9 +177,12 @@ TIME_ZONE = 'Asia/Karachi'
 USE_I18N = True
 USE_TZ = True
 
-STATIC_URL = 'static/'
+# Leading slash keeps asset URLs rooted at the host (/static/...) even on
+# nested SPA routes like /custom-admin/invoices/create.
+STATIC_URL = '/static/'
 STATICFILES_DIRS = [BASE_DIR / 'static']
 STATIC_ROOT = BASE_DIR / 'staticfiles'
+
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 

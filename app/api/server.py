@@ -4,8 +4,9 @@ from fastapi.responses import FileResponse
 from typing import List, Optional
 from datetime import datetime
 from sqlalchemy.orm import Session, joinedload
-import os
 import logging
+import os
+import shutil
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -21,8 +22,34 @@ init_db(strict=True)
 
 app = FastAPI(title="FBR Invoice Uploader API", version="1.0.0")
 
-# Mount static files
-static_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "static")
+# Mount static files. Prefer the desktop app/static tree (includes a copy of
+# the customer-portal SPA under static/spa/) so /static/spa/app.js and
+# /static/spa/app.css are served with the correct JS/CSS MIME types instead
+# of falling through to an HTML 404 page.
+_APP_DIR = os.path.dirname(os.path.dirname(__file__))
+_REPO_ROOT = os.path.dirname(_APP_DIR)
+static_dir = os.path.join(_APP_DIR, "static")
+_portal_static = os.path.join(_REPO_ROOT, "customer_portal", "static")
+
+# Ensure SPA build assets from the Django portal are available under the
+# desktop static mount (app.css / app.js) whenever the portal has been built.
+_spa_dest = os.path.join(static_dir, "spa")
+_spa_src = os.path.join(_portal_static, "spa")
+if os.path.isdir(_spa_src):
+    os.makedirs(_spa_dest, exist_ok=True)
+    for _name in ("app.js", "app.css", "index.html"):
+        _src = os.path.join(_spa_src, _name)
+        _dst = os.path.join(_spa_dest, _name)
+        if os.path.isfile(_src):
+            try:
+                # Refresh when the portal build is newer or the desktop copy is missing.
+                if (not os.path.isfile(_dst)) or (
+                    os.path.getmtime(_src) > os.path.getmtime(_dst)
+                ):
+                    shutil.copy2(_src, _dst)
+            except OSError:
+                logger.exception("Could not sync portal SPA asset %s", _name)
+
 if os.path.exists(static_dir):
     app.mount("/static", StaticFiles(directory=static_dir), name="static")
 

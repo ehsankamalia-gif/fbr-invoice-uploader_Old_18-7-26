@@ -7335,137 +7335,280 @@ class MainWindow(QMainWindow):
         threading.Thread(target=run_send, daemon=True).start()
 
     def _create_inventory_page(self) -> QWidget:
-        page = QWidget(self)
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(30, 30, 30, 30)
-        layout.setSpacing(25)
+        from app.qt_ui.icons import icon as load_icon
 
-        # Style inherited from Reports page but applied locally for consistency
+        page = QWidget(self)
+        page.setObjectName("inventoryPage")
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(28, 24, 28, 24)
+        layout.setSpacing(16)
         page.setStyleSheet("""
-            QWidget { background-color: #f8f9fa; }
-            QLabel#pageHeader { font-size: 26px; font-weight: bold; color: #2c3e50; }
-            QFrame#filterCard { background-color: white; border: 1px solid #e0e0e0; border-radius: 12px; }
-            QLabel.filterLabel { color: #7f8c8d; font-weight: bold; font-size: 11px; text-transform: uppercase; letter-spacing: 1px; }
-            QLineEdit, QComboBox { padding: 10px 15px; border: 1px solid #dee2e6; border-radius: 8px; background-color: #ffffff; font-size: 13px; }
-            QPushButton#primaryButton { background-color: #3498db; color: white; border: none; border-radius: 8px; font-weight: bold; padding: 10px 20px; }
-            QPushButton#primaryButton:hover { background-color: #2980b9; }
-            QTableView { 
-                background-color: white; 
-                border: 1px solid #e0e0e0; 
-                border-radius: 12px; 
-                gridline-color: #f1f1f1; 
-                alternate-background-color: #fafafa;
-                selection-background-color: #e3f2fd;
-                selection-color: #1976d2;
+            QWidget#inventoryPage { background-color: #f3f5f8; }
+            QLabel#pageHeader { font-size: 24px; font-weight: 700; color: #122033; background: transparent; }
+            QLabel#pageSubtitle { font-size: 13px; color: #5c6b7a; background: transparent; }
+            QLabel#inventoryCountBadge {
+                background-color: #122033;
+                color: #f6f1e7;
+                border: 1px solid #c4a36a;
+                border-radius: 14px;
+                padding: 6px 14px;
+                font-size: 12px;
+                font-weight: 600;
+            }
+            QFrame#filterCard {
+                background-color: #ffffff;
+                border: 1px solid #e4e0d6;
+                border-radius: 12px;
+            }
+            QLabel.filterLabel {
+                color: #5c6b7a;
+                font-weight: 700;
+                font-size: 11px;
+                text-transform: uppercase;
+                letter-spacing: 0.8px;
+                background: transparent;
+            }
+            QFrame#filterCard QLineEdit, QFrame#filterCard QComboBox {
+                padding: 8px 12px;
+                border: 1px solid #d5dce4;
+                border-radius: 8px;
+                background-color: #ffffff;
+                color: #122033;
+                font-size: 13px;
+                min-height: 20px;
+            }
+            QFrame#filterCard QLineEdit:focus, QFrame#filterCard QComboBox:focus {
+                border: 1px solid #122033;
+            }
+            QFrame#inventoryTableCard {
+                background-color: #ffffff;
+                border: 1px solid #dfe4ea;
+                border-radius: 12px;
+            }
+            QTableView#inventoryTableView {
+                background-color: #ffffff;
+                border: none;
+                border-top-left-radius: 11px;
+                border-top-right-radius: 11px;
+                alternate-background-color: #f9fafc;
+                selection-background-color: #e6eef8;
+                selection-color: #122033;
+                font-size: 13px;
                 outline: none;
             }
-            QTableView::item {
-                padding: 12px;
-                border-bottom: 1px solid #f1f1f1;
-                border-right: 1px solid #f1f1f1;
-            }
-            QTableView::item:hover {
-                background-color: #f1f8ff;
-            }
-            QHeaderView::section { 
-                background-color: #f8f9fa; 
-                color: #5a6268; 
-                padding: 12px; 
-                font-weight: bold; 
-                text-transform: uppercase; 
-                font-size: 11px; 
+            QTableView#inventoryTableView::item {
+                padding: 0px 14px;
                 border: none;
-                border-right: 1px solid #e9ecef;
-                border-bottom: 2px solid #e9ecef; 
+                border-bottom: 1px solid #eef1f5;
             }
+            QTableView#inventoryTableView::item:hover { background-color: #f7f3ea; }
+            QTableView#inventoryTableView::item:selected {
+                background-color: #e6eef8;
+                color: #122033;
+            }
+            QTableView#inventoryTableView QHeaderView::section {
+                background-color: #122033;
+                color: #f6f1e7;
+                padding: 12px 14px;
+                font-weight: 700;
+                text-transform: uppercase;
+                font-size: 11px;
+                letter-spacing: 0.7px;
+                border: none;
+                border-right: 1px solid rgba(255, 255, 255, 0.08);
+                border-bottom: 2px solid #c4a36a;
+            }
+            QTableView#inventoryTableView QHeaderView::section:hover { background-color: #1b2f49; }
+            QFrame#inventoryTableFooter {
+                background-color: #f8fafc;
+                border: none;
+                border-top: 1px solid #e6eaf0;
+                border-bottom-left-radius: 11px;
+                border-bottom-right-radius: 11px;
+            }
+            QPushButton.inventorySecondaryBtn {
+                background-color: #ffffff;
+                color: #122033;
+                border: 1px solid #d5dce4;
+                border-radius: 8px;
+                font-weight: 600;
+                font-size: 13px;
+                padding: 9px 16px;
+            }
+            QPushButton.inventorySecondaryBtn:hover {
+                background-color: #f6f3ec;
+                border-color: #c4a36a;
+            }
+            QPushButton#inventorySyncBtn {
+                background-color: #1f4068;
+                color: #ffffff;
+                border: none;
+                border-radius: 8px;
+                font-weight: 600;
+                font-size: 13px;
+                padding: 9px 16px;
+            }
+            QPushButton#inventorySyncBtn:hover { background-color: #163050; }
+            QPushButton#inventoryCaptureBtn {
+                background-color: #0f766e;
+                color: #ffffff;
+                border: none;
+                border-radius: 8px;
+                font-weight: 600;
+                font-size: 13px;
+                padding: 9px 16px;
+            }
+            QPushButton#inventoryCaptureBtn:hover { background-color: #0c5f59; }
+            QPushButton#inventoryAddBtn {
+                background-color: #1e7e4c;
+                color: #ffffff;
+                border: none;
+                border-radius: 8px;
+                font-weight: 600;
+                font-size: 13px;
+                padding: 9px 18px;
+            }
+            QPushButton#inventoryAddBtn:hover { background-color: #17663d; }
+            QPushButton#inventoryEditBtn {
+                background-color: #1f4068;
+                color: #ffffff;
+                border: none;
+                border-radius: 8px;
+                font-weight: 600;
+                font-size: 13px;
+                padding: 9px 18px;
+            }
+            QPushButton#inventoryEditBtn:hover { background-color: #163050; }
+            QPushButton#inventoryDeleteBtn {
+                background-color: #c0392b;
+                color: #ffffff;
+                border: none;
+                border-radius: 8px;
+                font-weight: 600;
+                font-size: 13px;
+                padding: 9px 18px;
+            }
+            QPushButton#inventoryDeleteBtn:hover { background-color: #a93226; }
         """)
 
-        # Header
         header_widget = QWidget()
+        header_widget.setObjectName("inventoryHeader")
+        header_widget.setStyleSheet("QWidget#inventoryHeader { background: transparent; }")
         header_layout = QHBoxLayout(header_widget)
         header_layout.setContentsMargins(0, 0, 0, 0)
-        
+
         header_v_box = QVBoxLayout()
+        header_v_box.setSpacing(4)
         header = QLabel("Inventory Management")
         header.setObjectName("pageHeader")
         header_v_box.addWidget(header)
-        
-        header_subtitle = QLabel("View and filter motorcycle stock by chassis, engine, or model.")
-        header_subtitle.setStyleSheet("color: #7f8c8d; font-size: 13px;")
+        header_subtitle = QLabel("Find frames by chassis, engine, model, or color. Click a summary chip to filter.")
+        header_subtitle.setObjectName("pageSubtitle")
         header_v_box.addWidget(header_subtitle)
-        
         header_layout.addLayout(header_v_box)
         header_layout.addStretch(1)
 
-        # Consolidated Sync & Capture Button
-        sync_capture_btn = QPushButton("🔄 Sync & Capture Data")
-        sync_capture_btn.setStyleSheet("background-color: #3498db; color: white; border: none; font-weight: bold; padding: 10px 20px; border-radius: 8px;")
+        self.inventory_count_badge = QLabel("0 Frames")
+        self.inventory_count_badge.setObjectName("inventoryCountBadge")
+        header_layout.addWidget(self.inventory_count_badge, 0, Qt.AlignmentFlag.AlignVCenter)
+
+        sync_capture_btn = QPushButton(" Sync & Capture")
+        sync_capture_btn.setObjectName("inventorySyncBtn")
+        sync_capture_btn.setIcon(load_icon("fa5s.sync-alt", "#ffffff"))
+        sync_capture_btn.setIconSize(QSize(13, 13))
         sync_capture_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        sync_capture_btn.setToolTip("Import stock from the dealer portal, then open the capture browser.")
         sync_capture_btn.clicked.connect(self._on_sync_and_capture_clicked)
         header_layout.addWidget(sync_capture_btn)
 
-        view_cap_btn = QPushButton("📁 View Captured")
-        view_cap_btn.setStyleSheet("background-color: #1abc9c; color: white; border: none; font-weight: bold; padding: 10px 20px; border-radius: 8px;")
+        view_cap_btn = QPushButton(" View Captured")
+        view_cap_btn.setObjectName("inventoryCaptureBtn")
+        view_cap_btn.setIcon(load_icon("fa5s.folder-open", "#ffffff"))
+        view_cap_btn.setIconSize(QSize(13, 13))
         view_cap_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         view_cap_btn.clicked.connect(self._on_view_captured_clicked)
         header_layout.addWidget(view_cap_btn)
-
         layout.addWidget(header_widget)
 
-        # Filter Card
         filter_card = QFrame()
         filter_card.setObjectName("filterCard")
         filter_layout = QHBoxLayout(filter_card)
-        filter_layout.setContentsMargins(25, 20, 25, 20)
-        filter_layout.setSpacing(25)
+        filter_layout.setContentsMargins(18, 14, 18, 14)
+        filter_layout.setSpacing(14)
 
-        # Search Group
         search_box = QVBoxLayout()
-        search_box.setSpacing(8)
-        search_lbl = QLabel("Search Keywords")
+        search_box.setSpacing(6)
+        search_lbl = QLabel("Search Stock")
         search_lbl.setProperty("class", "filterLabel")
         search_box.addWidget(search_lbl)
         self.inventory_search_input = QLineEdit()
-        self.inventory_search_input.setPlaceholderText("Chassis, engine or model")
-        self.inventory_search_input.setFixedWidth(300)
+        self.inventory_search_input.setPlaceholderText("Chassis, engine, model or color")
+        self.inventory_search_input.setClearButtonEnabled(True)
+        self.inventory_search_input.setMinimumWidth(260)
         self.inventory_search_input.textChanged.connect(self._reload_inventory)
         search_box.addWidget(self.inventory_search_input)
-        filter_layout.addLayout(search_box)
+        filter_layout.addLayout(search_box, 2)
 
-        # Status Group
         status_box = QVBoxLayout()
-        status_box.setSpacing(8)
+        status_box.setSpacing(6)
         status_lbl = QLabel("Stock Status")
         status_lbl.setProperty("class", "filterLabel")
         status_box.addWidget(status_lbl)
         self.inventory_status_combo = QComboBox()
-        self.inventory_status_combo.addItems(["All Statuses", "IN_STOCK", "SOLD"])
+        self.inventory_status_combo.addItems(["All Statuses", "In Stock", "Sold"])
+        self.inventory_status_combo.setMinimumWidth(130)
         self.inventory_status_combo.currentTextChanged.connect(self._reload_inventory)
         status_box.addWidget(self.inventory_status_combo)
         filter_layout.addLayout(status_box)
 
+        model_box = QVBoxLayout()
+        model_box.setSpacing(6)
+        model_lbl = QLabel("Model")
+        model_lbl.setProperty("class", "filterLabel")
+        model_box.addWidget(model_lbl)
+        self.inventory_model_filter = QComboBox()
+        self.inventory_model_filter.addItem("All Models")
+        self.inventory_model_filter.setMinimumWidth(150)
+        self.inventory_model_filter.currentTextChanged.connect(self._reload_inventory)
+        model_box.addWidget(self.inventory_model_filter)
+        filter_layout.addLayout(model_box)
+
+        color_box = QVBoxLayout()
+        color_box.setSpacing(6)
+        color_lbl = QLabel("Color")
+        color_lbl.setProperty("class", "filterLabel")
+        color_box.addWidget(color_lbl)
+        self.inventory_color_filter = QComboBox()
+        self.inventory_color_filter.addItem("All Colors")
+        self.inventory_color_filter.setMinimumWidth(130)
+        self.inventory_color_filter.currentTextChanged.connect(self._reload_inventory)
+        color_box.addWidget(self.inventory_color_filter)
+        filter_layout.addLayout(color_box)
+
         filter_layout.addStretch(1)
-        
-        refresh_btn = QPushButton("↻ Reload")
-        refresh_btn.setStyleSheet("background-color: white; color: #2c3e50; border: 1px solid #dee2e6; border-radius: 8px; font-weight: bold; padding: 10px 20px;")
+
+        clear_btn = QPushButton("Clear Filters")
+        clear_btn.setProperty("class", "inventorySecondaryBtn")
+        clear_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        clear_btn.clicked.connect(self._clear_inventory_filters)
+        filter_layout.addWidget(clear_btn, 0, Qt.AlignmentFlag.AlignBottom)
+
+        refresh_btn = QPushButton(" Reload")
+        refresh_btn.setIcon(load_icon("fa5s.sync-alt", "#122033"))
+        refresh_btn.setIconSize(QSize(13, 13))
+        refresh_btn.setProperty("class", "inventorySecondaryBtn")
         refresh_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         refresh_btn.clicked.connect(self._reload_inventory)
         filter_layout.addWidget(refresh_btn, 0, Qt.AlignmentFlag.AlignBottom)
-        
         layout.addWidget(filter_card)
 
-        # Summary Strip - per-model stock counts for whatever the filters
-        # above are currently showing (search + status), computed with a
-        # dedicated GROUP BY query rather than counted off the on-screen
-        # table, since that table is capped at 500 rows for display
-        # performance and would silently undercount a larger inventory.
+        # Summary strip: totals + clickable model chips (filters the table)
         summary_card = QFrame()
         summary_card.setObjectName("filterCard")
         summary_card_layout = QVBoxLayout(summary_card)
-        summary_card_layout.setContentsMargins(20, 14, 20, 14)
+        summary_card_layout.setContentsMargins(18, 12, 18, 12)
         summary_card_layout.setSpacing(8)
-
-        summary_title = QLabel("STOCK SUMMARY")
+        summary_title = QLabel("Stock Summary")
         summary_title.setProperty("class", "filterLabel")
         summary_card_layout.addWidget(summary_title)
 
@@ -7473,9 +7616,8 @@ class MainWindow(QMainWindow):
         self.inventory_summary_scroll.setWidgetResizable(True)
         self.inventory_summary_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.inventory_summary_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.inventory_summary_scroll.setFixedHeight(56)
+        self.inventory_summary_scroll.setFixedHeight(58)
         self.inventory_summary_scroll.setStyleSheet("QScrollArea { border: none; background-color: transparent; }")
-
         self.inventory_summary_content = QWidget()
         self.inventory_summary_content.setStyleSheet("background-color: transparent;")
         self.inventory_summary_layout = QHBoxLayout(self.inventory_summary_content)
@@ -7483,61 +7625,103 @@ class MainWindow(QMainWindow):
         self.inventory_summary_layout.setSpacing(10)
         self.inventory_summary_layout.addStretch(1)
         self.inventory_summary_scroll.setWidget(self.inventory_summary_content)
-
         summary_card_layout.addWidget(self.inventory_summary_scroll)
         layout.addWidget(summary_card)
 
-        # Table Section
         table_container = QFrame()
-        table_container.setStyleSheet("background-color: white; border: 1px solid #e0e0e0; border-radius: 12px;")
+        table_container.setObjectName("inventoryTableCard")
         table_layout = QVBoxLayout(table_container)
-        table_layout.setContentsMargins(1, 1, 1, 1)
+        table_layout.setContentsMargins(0, 0, 0, 0)
+        table_layout.setSpacing(0)
 
         self.inventory_table_model = InventoryTableModel()
         self.inventory_table_view = QTableView()
+        self.inventory_table_view.setObjectName("inventoryTableView")
         self.inventory_table_view.setModel(self.inventory_table_model)
         self.inventory_table_view.setSelectionBehavior(QTableView.SelectionBehavior.SelectRows)
         self.inventory_table_view.setSelectionMode(QTableView.SelectionMode.SingleSelection)
         self.inventory_table_view.setAlternatingRowColors(True)
-        self.inventory_table_view.horizontalHeader().setStretchLastSection(True)
-        self.inventory_table_view.verticalHeader().setVisible(False)
         self.inventory_table_view.setShowGrid(False)
+        self.inventory_table_view.setWordWrap(False)
+        self.inventory_table_view.setTextElideMode(Qt.TextElideMode.ElideRight)
+        self.inventory_table_view.setSortingEnabled(True)
+        self.inventory_table_view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.inventory_table_view.customContextMenuRequested.connect(self._show_inventory_context_menu)
         self.inventory_table_view.doubleClicked.connect(self._on_inventory_row_double_clicked)
-        # Install Auto Scroll Manager
         self.inventory_table_auto_scroll = AutoScrollManager(self)
         self.inventory_table_auto_scroll.install_on_widget(self.inventory_table_view)
-        
-        table_layout.addWidget(self.inventory_table_view)
+
+        h_header = self.inventory_table_view.horizontalHeader()
+        h_header.setStretchLastSection(False)
+        h_header.setHighlightSections(False)
+        h_header.setSortIndicatorShown(True)
+        h_header.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        h_header.setMinimumSectionSize(90)
+        h_header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        h_header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        for col_idx, col_width in ((2, 160), (3, 120), (4, 120)):
+            h_header.setSectionResizeMode(col_idx, QHeaderView.ResizeMode.Interactive)
+            self.inventory_table_view.setColumnWidth(col_idx, col_width)
+        v_header = self.inventory_table_view.verticalHeader()
+        v_header.setVisible(False)
+        v_header.setDefaultSectionSize(44)
+        v_header.setMinimumSectionSize(40)
+        table_layout.addWidget(self.inventory_table_view, 1)
+
+        footer = QFrame()
+        footer.setObjectName("inventoryTableFooter")
+        footer_layout = QHBoxLayout(footer)
+        footer_layout.setContentsMargins(16, 9, 16, 9)
+        footer_layout.setSpacing(20)
+        self.inventory_footer_status = QLabel("Showing 0 frames")
+        self.inventory_footer_status.setStyleSheet("color: #334155; font-size: 12px; font-weight: 600; background: transparent;")
+        footer_layout.addWidget(self.inventory_footer_status)
+        footer_layout.addStretch(1)
+        hint_lbl = QLabel("Click headers to sort  |  Double-click to edit  |  Right-click for actions  |  List shows up to 500 rows")
+        hint_lbl.setStyleSheet("color: #7b8794; font-size: 11px; background: transparent;")
+        footer_layout.addWidget(hint_lbl)
+        table_layout.addWidget(footer)
         layout.addWidget(table_container, 1)
 
-        # Action Buttons (New)
         action_bar = QHBoxLayout()
-        action_bar.setSpacing(15)
+        action_bar.setSpacing(12)
 
-        add_btn = QPushButton("➕ Add Motorcycle")
-        add_btn.setStyleSheet("background-color: #2ecc71; color: white; border: none; font-weight: bold; padding: 10px 20px; border-radius: 8px;")
+        add_btn = QPushButton(" Add Motorcycle")
+        add_btn.setObjectName("inventoryAddBtn")
+        add_btn.setIcon(load_icon("fa5s.plus", "#ffffff"))
+        add_btn.setIconSize(QSize(12, 12))
         add_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         add_btn.clicked.connect(self._on_add_inventory_clicked)
 
-        edit_btn = QPushButton("✎ Edit Record")
-        edit_btn.setObjectName("resetButton")
-        edit_btn.setStyleSheet("background-color: #3498db; color: white; border: none; font-weight: bold; padding: 10px 20px; border-radius: 8px;")
+        export_btn = QPushButton(" Export to Excel")
+        export_btn.setIcon(load_icon("fa5s.download", "#122033"))
+        export_btn.setIconSize(QSize(13, 13))
+        export_btn.setProperty("class", "inventorySecondaryBtn")
+        export_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        export_btn.clicked.connect(self._on_export_inventory_clicked)
+
+        edit_btn = QPushButton(" Edit Record")
+        edit_btn.setObjectName("inventoryEditBtn")
+        edit_btn.setIcon(load_icon("fa5s.pen", "#ffffff"))
+        edit_btn.setIconSize(QSize(12, 12))
         edit_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         edit_btn.clicked.connect(self._on_edit_inventory_clicked)
 
-        delete_btn = QPushButton("🗑 Delete Record")
-        delete_btn.setStyleSheet("background-color: #e74c3c; color: white; border: none; font-weight: bold; padding: 10px 20px; border-radius: 8px;")
+        delete_btn = QPushButton(" Delete Record")
+        delete_btn.setObjectName("inventoryDeleteBtn")
+        delete_btn.setIcon(load_icon("fa5s.trash-alt", "#ffffff"))
+        delete_btn.setIconSize(QSize(12, 12))
         delete_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         delete_btn.clicked.connect(self._on_delete_inventory_clicked)
 
         action_bar.addWidget(add_btn)
+        action_bar.addWidget(export_btn)
         action_bar.addStretch(1)
         action_bar.addWidget(edit_btn)
         action_bar.addWidget(delete_btn)
         layout.addLayout(action_bar)
 
         self._reload_inventory()
-
         return page
 
     def _on_sync_and_capture_clicked(self) -> None:
@@ -14212,11 +14396,147 @@ class MainWindow(QMainWindow):
 
         self.invoice_table_model.update_rows(data)
 
+    def _inventory_status_code(self) -> str:
+        """Maps the friendly status filter to the DB value."""
+        label = self.inventory_status_combo.currentText() if hasattr(self, "inventory_status_combo") else "All Statuses"
+        if label == "In Stock":
+            return "IN_STOCK"
+        if label == "Sold":
+            return "SOLD"
+        return "All"
+
+    def _clear_inventory_filters(self) -> None:
+        for attr, reset in (
+            ("inventory_search_input", lambda w: w.clear()),
+            ("inventory_status_combo", lambda w: w.setCurrentIndex(0)),
+            ("inventory_model_filter", lambda w: w.setCurrentIndex(0)),
+            ("inventory_color_filter", lambda w: w.setCurrentIndex(0)),
+        ):
+            if hasattr(self, attr):
+                widget = getattr(self, attr)
+                widget.blockSignals(True)
+                reset(widget)
+                widget.blockSignals(False)
+        self._reload_inventory()
+
+    def _apply_inventory_chip_filter(self, kind: str, value: str) -> None:
+        """Summary chips drive the same filters as the dropdowns."""
+        if kind == "status" and hasattr(self, "inventory_status_combo"):
+            target = "In Stock" if value == "IN_STOCK" else ("Sold" if value == "SOLD" else "All Statuses")
+            self.inventory_status_combo.blockSignals(True)
+            self.inventory_status_combo.setCurrentText(target)
+            self.inventory_status_combo.blockSignals(False)
+        elif kind == "model" and hasattr(self, "inventory_model_filter"):
+            self.inventory_model_filter.blockSignals(True)
+            idx = self.inventory_model_filter.findText(value)
+            if idx < 0:
+                self.inventory_model_filter.addItem(value)
+                idx = self.inventory_model_filter.findText(value)
+            self.inventory_model_filter.setCurrentIndex(max(0, idx))
+            self.inventory_model_filter.blockSignals(False)
+        elif kind == "clear_status" and hasattr(self, "inventory_status_combo"):
+            self.inventory_status_combo.blockSignals(True)
+            self.inventory_status_combo.setCurrentIndex(0)
+            self.inventory_status_combo.blockSignals(False)
+        self._reload_inventory()
+
+    def _show_inventory_context_menu(self, pos: QPoint) -> None:
+        index = self.inventory_table_view.indexAt(pos)
+        if not index.isValid():
+            return
+        self.inventory_table_view.selectRow(index.row())
+        row_data = self.inventory_table_model._rows[index.row()]
+
+        menu = QMenu(self)
+        menu.setStyleSheet("""
+            QMenu {
+                background-color: #ffffff;
+                border: 1px solid #d5dce4;
+                border-radius: 8px;
+                padding: 4px;
+                color: #122033;
+                font-size: 13px;
+            }
+            QMenu::item { padding: 7px 20px 7px 14px; border-radius: 5px; }
+            QMenu::item:selected { background-color: #f3ead6; color: #122033; }
+            QMenu::separator { height: 1px; background: #e6eaf0; margin: 4px 8px; }
+        """)
+        edit_act = menu.addAction("Edit Record")
+        copy_chassis = menu.addAction("Copy Chassis")
+        copy_engine = menu.addAction("Copy Engine")
+        copy_summary = menu.addAction("Copy Frame Summary")
+        menu.addSeparator()
+        delete_act = menu.addAction("Delete Record")
+
+        chosen = menu.exec(self.inventory_table_view.viewport().mapToGlobal(pos))
+        clipboard = QApplication.clipboard()
+        if chosen == edit_act:
+            self._on_edit_inventory_clicked()
+        elif chosen == copy_chassis and clipboard is not None:
+            clipboard.setText(row_data.chassis)
+            if hasattr(self, "inventory_footer_status"):
+                self.inventory_footer_status.setText(f"Copied chassis {row_data.chassis}")
+        elif chosen == copy_engine and clipboard is not None:
+            clipboard.setText(row_data.engine)
+            if hasattr(self, "inventory_footer_status"):
+                self.inventory_footer_status.setText(f"Copied engine {row_data.engine}")
+        elif chosen == copy_summary and clipboard is not None:
+            status_label = "In Stock" if row_data.status == "IN_STOCK" else (
+                "Sold" if row_data.status == "SOLD" else (row_data.status or "—")
+            )
+            summary = (
+                f"Chassis: {row_data.chassis} | Engine: {row_data.engine} | "
+                f"Model: {row_data.model or '—'} | Color: {row_data.color or '—'} | "
+                f"Status: {status_label}"
+            )
+            clipboard.setText(summary)
+            if hasattr(self, "inventory_footer_status"):
+                self.inventory_footer_status.setText(f"Copied frame summary for {row_data.chassis}")
+        elif chosen == delete_act:
+            self._on_delete_inventory_clicked()
+
+    def _on_export_inventory_clicked(self) -> None:
+        """Exports the rows currently shown in the inventory table."""
+        from openpyxl import Workbook
+
+        rows = self.inventory_table_model._rows
+        if not rows:
+            QMessageBox.warning(self, "Nothing to Export", "There are no inventory rows to export.")
+            return
+        file_path, _ = QFileDialog.getSaveFileName(
+            self, "Export Inventory", "inventory.xlsx", "Excel Files (*.xlsx)"
+        )
+        if not file_path:
+            return
+        try:
+            wb = Workbook()
+            ws = wb.active
+            ws.title = "Inventory"
+            ws.append(["Chassis", "Engine", "Model", "Color", "Status"])
+            for row in rows:
+                status_label = "In Stock" if row.status == "IN_STOCK" else (
+                    "Sold" if row.status == "SOLD" else (row.status or "")
+                )
+                ws.append([row.chassis, row.engine, row.model, row.color, status_label])
+            wb.save(file_path)
+            QMessageBox.information(self, "Exported", f"Exported {len(rows)} frame(s) to:\n{file_path}")
+        except Exception as e:
+            logger.error(f"Inventory export failed: {e}", exc_info=True)
+            QMessageBox.critical(self, "Export Failed", f"Could not export inventory:\n{e}")
+
     def _reload_inventory(self) -> None:
         search = self.inventory_search_input.text().strip() if hasattr(self, "inventory_search_input") else ""
-        status = self.inventory_status_combo.currentText() if hasattr(self, "inventory_status_combo") else "All"
-        if status == "All Statuses":
-            status = "All"
+        status = self._inventory_status_code()
+        model_filter = (
+            self.inventory_model_filter.currentText().strip()
+            if hasattr(self, "inventory_model_filter")
+            else "All Models"
+        )
+        color_filter = (
+            self.inventory_color_filter.currentText().strip().upper()
+            if hasattr(self, "inventory_color_filter")
+            else "ALL COLORS"
+        )
 
         def _apply_search(query):
             if search:
@@ -14224,6 +14544,7 @@ class MainWindow(QMainWindow):
                 query = query.filter(
                     Motorcycle.chassis_number.ilike(value)
                     | Motorcycle.engine_number.ilike(value)
+                    | Motorcycle.color.ilike(value)
                     | ProductModel.model_name.ilike(value)
                 )
             return query
@@ -14233,15 +14554,40 @@ class MainWindow(QMainWindow):
                 query = query.filter(Motorcycle.status == status)
             return query
 
+        def _apply_model(query):
+            if model_filter and model_filter != "All Models":
+                query = query.filter(ProductModel.model_name == model_filter)
+            return query
+
+        def _apply_color(query):
+            if color_filter and color_filter != "ALL COLORS":
+                query = query.filter(Motorcycle.color.ilike(color_filter))
+            return query
+
+        def _apply_all(query):
+            return _apply_color(_apply_model(_apply_status(_apply_search(query))))
+
         db = SessionLocal()
         data: List[InventoryRow] = []
         summary_counts: List[tuple] = []
         status_counts: dict = {}
+        model_options: List[str] = []
+        color_options: set[str] = set()
+        filtered_total = 0
         try:
-            rows = _apply_status(_apply_search(db.query(Motorcycle).outerjoin(ProductModel))).limit(500).all()
+            from sqlalchemy import func
+
+            base = db.query(Motorcycle).outerjoin(ProductModel)
+            filtered_total = _apply_all(base).count()
+            rows = _apply_all(base).order_by(
+                ProductModel.model_name, Motorcycle.chassis_number
+            ).limit(500).all()
 
             for bike in rows:
                 model_name = bike.product_model.model_name if getattr(bike, "product_model", None) else ""
+                color = (bike.color or "").strip().upper()
+                if color:
+                    color_options.add(color)
                 data.append(
                     InventoryRow(
                         chassis=bike.chassis_number or "",
@@ -14252,42 +14598,76 @@ class MainWindow(QMainWindow):
                     )
                 )
 
-            # Per-model counts for the summary strip - a dedicated GROUP BY
-            # against the full filtered set (not the 500-row display list
-            # above), so the numbers stay correct regardless of inventory size.
-            from sqlalchemy import func
-            summary_query = _apply_status(_apply_search(
+            summary_query = _apply_all(
                 db.query(ProductModel.model_name, func.count(Motorcycle.id))
                 .join(Motorcycle, Motorcycle.product_model_id == ProductModel.id)
-            )).group_by(ProductModel.model_name).order_by(func.count(Motorcycle.id).desc())
+            ).group_by(ProductModel.model_name).order_by(func.count(Motorcycle.id).desc())
             summary_counts = summary_query.all()
 
-            # In Stock / Sold headline split - deliberately search-scoped
-            # only, ignoring the status dropdown, since this IS the status
-            # breakdown; filtering it by status too would always show one
-            # side as zero the moment a specific status is selected.
-            status_query = _apply_search(
+            # Status headline chips stay search/model/color scoped, not status-scoped
+            status_query = _apply_color(_apply_model(_apply_search(
                 db.query(Motorcycle.status, func.count(Motorcycle.id)).outerjoin(ProductModel)
-            ).group_by(Motorcycle.status)
+            ))).group_by(Motorcycle.status)
             status_counts = dict(status_query.all())
+
+            model_options = [
+                name for (name,) in db.query(ProductModel.model_name).order_by(ProductModel.model_name).all()
+                if name
+            ]
+            for (color,) in db.query(Motorcycle.color).distinct().all():
+                value = re.sub(r"\s+", " ", str(color or "")).strip().upper()
+                if value:
+                    color_options.add(value)
         except Exception as e:
             logger.error(f"Error reloading inventory: {e}")
         finally:
             db.close()
 
+        if hasattr(self, "inventory_model_filter"):
+            current = self.inventory_model_filter.currentText()
+            items = ["All Models"] + model_options
+            existing = [self.inventory_model_filter.itemText(i) for i in range(self.inventory_model_filter.count())]
+            if items != existing:
+                self.inventory_model_filter.blockSignals(True)
+                self.inventory_model_filter.clear()
+                self.inventory_model_filter.addItems(items)
+                idx = self.inventory_model_filter.findText(current)
+                self.inventory_model_filter.setCurrentIndex(idx if idx >= 0 else 0)
+                self.inventory_model_filter.blockSignals(False)
+
+        if hasattr(self, "inventory_color_filter"):
+            current = self.inventory_color_filter.currentText()
+            items = ["All Colors"] + sorted(color_options)
+            existing = [self.inventory_color_filter.itemText(i) for i in range(self.inventory_color_filter.count())]
+            if items != existing:
+                self.inventory_color_filter.blockSignals(True)
+                self.inventory_color_filter.clear()
+                self.inventory_color_filter.addItems(items)
+                idx = self.inventory_color_filter.findText(current)
+                self.inventory_color_filter.setCurrentIndex(idx if idx >= 0 else 0)
+                self.inventory_color_filter.blockSignals(False)
+
         self.inventory_table_model.update_rows(data)
-        self._update_inventory_summary(
-            summary_counts,
-            in_stock=status_counts.get("IN_STOCK", 0),
-            sold=status_counts.get("SOLD", 0),
-        )
+        in_stock = status_counts.get("IN_STOCK", 0)
+        sold = status_counts.get("SOLD", 0)
+        total = in_stock + sold
+        if hasattr(self, "inventory_count_badge"):
+            self.inventory_count_badge.setText(f"{total:,} Frame{'s' if total != 1 else ''}")
+        if hasattr(self, "inventory_footer_status"):
+            shown = len(data)
+            if shown < filtered_total:
+                self.inventory_footer_status.setText(
+                    f"Showing {shown:,} of {filtered_total:,} matching frames"
+                )
+            else:
+                self.inventory_footer_status.setText(
+                    f"Showing {shown:,} matching frame{'s' if shown != 1 else ''}"
+                )
+        self._update_inventory_summary(summary_counts, in_stock=in_stock, sold=sold)
 
     def _update_inventory_summary(self, summary_counts: List[tuple], in_stock: int = 0, sold: int = 0) -> None:
-        """Rebuilds the Stock Summary chip strip on the Inventory page:
-        leading TOTAL / IN STOCK / SOLD headline chips (search-scoped only),
-        then one chip per model from (model_name, count) pairs, sorted by
-        count descending, matching whatever search/status filters are
-        currently applied."""
+        """Rebuilds the Stock Summary chip strip. Headline chips and model
+        chips are clickable and drive the status / model filters."""
         if not hasattr(self, "inventory_summary_layout"):
             return
 
@@ -14297,43 +14677,79 @@ class MainWindow(QMainWindow):
             if widget:
                 widget.deleteLater()
 
-        def _make_chip(label: str, count: int, *, bg: str = "#eef3f8", fg: str = "#2c3e50") -> QFrame:
+        def _make_chip(
+            label: str,
+            count: int,
+            *,
+            bg: str = "#eef3f8",
+            fg: str = "#122033",
+            on_click: Callable | None = None,
+        ) -> QFrame:
             chip = QFrame()
+            chip.setCursor(Qt.CursorShape.PointingHandCursor if on_click else Qt.CursorShape.ArrowCursor)
             chip.setStyleSheet(f"""
                 QFrame {{
                     background-color: {bg};
+                    border: 1px solid rgba(0, 0, 0, 0.04);
                     border-radius: 14px;
-                    padding: 2px 4px;
+                }}
+                QFrame:hover {{
+                    border: 1px solid #c4a36a;
                 }}
             """)
             chip_layout = QHBoxLayout(chip)
             chip_layout.setContentsMargins(14, 6, 14, 6)
             chip_layout.setSpacing(6)
             name_lbl = QLabel(label)
-            name_lbl.setStyleSheet(f"color: {fg}; font-weight: 600; font-size: 12px; background: transparent;")
-            count_lbl = QLabel(str(count))
-            count_lbl.setStyleSheet(f"color: {fg}; font-weight: bold; font-size: 13px; background: transparent;")
+            name_lbl.setStyleSheet(f"color: {fg}; font-weight: 600; font-size: 12px; background: transparent; border: none;")
+            name_lbl.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            count_lbl = QLabel(f"{count:,}")
+            count_lbl.setStyleSheet(f"color: {fg}; font-weight: 700; font-size: 13px; background: transparent; border: none;")
+            count_lbl.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
             chip_layout.addWidget(name_lbl)
             chip_layout.addWidget(count_lbl)
+            if on_click is not None:
+                chip.installEventFilter(_ClickableFilter(chip, on_click, None))
             return chip
 
         total = in_stock + sold
-        self.inventory_summary_layout.addWidget(_make_chip("TOTAL", total, bg="#3498db", fg="white"))
-        self.inventory_summary_layout.addWidget(_make_chip("IN STOCK", in_stock, bg="#27ae60", fg="white"))
-        self.inventory_summary_layout.addWidget(_make_chip("SOLD", sold, bg="#e67e22", fg="white"))
+        self.inventory_summary_layout.addWidget(
+            _make_chip(
+                "TOTAL", total, bg="#122033", fg="#f6f1e7",
+                on_click=lambda _=None: self._apply_inventory_chip_filter("clear_status", ""),
+            )
+        )
+        self.inventory_summary_layout.addWidget(
+            _make_chip(
+                "IN STOCK", in_stock, bg="#1e7e4c", fg="#ffffff",
+                on_click=lambda _=None: self._apply_inventory_chip_filter("status", "IN_STOCK"),
+            )
+        )
+        self.inventory_summary_layout.addWidget(
+            _make_chip(
+                "SOLD", sold, bg="#b45309", fg="#ffffff",
+                on_click=lambda _=None: self._apply_inventory_chip_filter("status", "SOLD"),
+            )
+        )
 
         divider = QFrame()
-        divider.setFrameShape(QFrame.Shape.VLine)
-        divider.setStyleSheet("color: #dfe6ec;")
+        divider.setFixedWidth(1)
+        divider.setStyleSheet("background-color: #d9d0bf; border: none;")
         self.inventory_summary_layout.addWidget(divider)
 
         if not summary_counts:
             empty_lbl = QLabel("No stock matches the current filters.")
-            empty_lbl.setStyleSheet("color: #95a5a6; font-size: 12px; font-style: italic;")
+            empty_lbl.setStyleSheet("color: #8d97a3; font-size: 12px; font-style: italic; background: transparent;")
             self.inventory_summary_layout.addWidget(empty_lbl)
         else:
             for model_name, count in summary_counts:
-                self.inventory_summary_layout.addWidget(_make_chip(model_name or "(No Model)", count))
+                label = model_name or "(No Model)"
+                self.inventory_summary_layout.addWidget(
+                    _make_chip(
+                        label, count, bg="#fbf8f2", fg="#122033",
+                        on_click=lambda _=None, m=label: self._apply_inventory_chip_filter("model", m),
+                    )
+                )
 
         self.inventory_summary_layout.addStretch(1)
 
@@ -14371,19 +14787,43 @@ class MainWindow(QMainWindow):
 
         dialog = QDialog(self)
         dialog.setWindowTitle("Add Motorcycle")
-        dialog.setMinimumSize(460, 560)
+        dialog.setMinimumSize(480, 600)
         dialog.setStyleSheet("""
-            QDialog { background-color: #f8f9fa; }
-            QLabel { font-weight: bold; color: #2c3e50; }
-            QLineEdit, QComboBox, QDoubleSpinBox, QSpinBox, QDateEdit { padding: 8px; border: 1px solid #ced4da; border-radius: 4px; }
+            QDialog { background-color: #f3f5f8; }
+            QLabel { font-weight: 600; color: #122033; font-size: 13px; }
+            QLineEdit, QComboBox, QDoubleSpinBox, QSpinBox, QDateEdit {
+                padding: 9px 12px;
+                border: 1px solid #d5dce4;
+                border-radius: 8px;
+                background-color: #ffffff;
+                color: #122033;
+                font-size: 13px;
+            }
+            QLineEdit:focus, QComboBox:focus, QDoubleSpinBox:focus, QSpinBox:focus, QDateEdit:focus {
+                border: 1px solid #122033;
+            }
+            QPushButton {
+                padding: 9px 18px;
+                border-radius: 8px;
+                font-weight: 600;
+                font-size: 13px;
+            }
         """)
 
         layout = QVBoxLayout(dialog)
-        layout.setContentsMargins(30, 30, 30, 30)
-        layout.setSpacing(15)
+        layout.setContentsMargins(28, 24, 28, 24)
+        layout.setSpacing(14)
+
+        add_title = QLabel("Add Motorcycle to Stock")
+        add_title.setStyleSheet("font-size: 18px; font-weight: 700; color: #122033;")
+        layout.addWidget(add_title)
+        add_subtitle = QLabel("Enter frame details. Chassis and engine are stored in uppercase.")
+        add_subtitle.setStyleSheet("font-size: 12px; color: #5c6b7a; font-weight: 400;")
+        layout.addWidget(add_subtitle)
 
         form_grid = QGridLayout()
-        form_grid.setSpacing(10)
+        form_grid.setSpacing(12)
+        form_grid.setColumnStretch(1, 1)
 
         def force_upper(le: QLineEdit) -> None:
             t = le.text()
@@ -14631,59 +15071,80 @@ class MainWindow(QMainWindow):
                 return
 
             dialog = QDialog(self)
-            dialog.setWindowTitle(f"Edit Inventory - {bike.chassis_number}")
-            dialog.setMinimumSize(450, 500)
+            dialog.setWindowTitle(f"Edit Frame — {bike.chassis_number}")
+            dialog.setMinimumSize(460, 420)
             dialog.setStyleSheet("""
-                QDialog { background-color: #f8f9fa; }
-                QLabel { font-weight: bold; color: #2c3e50; }
-                QLineEdit, QComboBox { padding: 8px; border: 1px solid #ced4da; border-radius: 4px; }
+                QDialog { background-color: #f3f5f8; }
+                QLabel { font-weight: 600; color: #122033; font-size: 13px; }
+                QLineEdit, QComboBox {
+                    padding: 9px 12px;
+                    border: 1px solid #d5dce4;
+                    border-radius: 8px;
+                    background-color: #ffffff;
+                    color: #122033;
+                    font-size: 13px;
+                }
+                QLineEdit:focus, QComboBox:focus { border: 1px solid #122033; }
+                QLineEdit[readOnly="true"] { background-color: #eef1f5; color: #5c6b7a; }
+                QPushButton {
+                    padding: 9px 18px;
+                    border-radius: 8px;
+                    font-weight: 600;
+                    font-size: 13px;
+                }
             """)
 
             layout = QVBoxLayout(dialog)
-            layout.setContentsMargins(30, 30, 30, 30)
-            layout.setSpacing(15)
+            layout.setContentsMargins(28, 24, 28, 24)
+            layout.setSpacing(16)
+
+            title = QLabel("Edit Motorcycle Record")
+            title.setStyleSheet("font-size: 18px; font-weight: 700; color: #122033;")
+            layout.addWidget(title)
+            subtitle = QLabel("Update engine, color, or stock status. Chassis stays locked.")
+            subtitle.setStyleSheet("font-size: 12px; color: #5c6b7a; font-weight: 400;")
+            layout.addWidget(subtitle)
 
             form_grid = QGridLayout()
-            form_grid.setSpacing(10)
+            form_grid.setSpacing(12)
+            form_grid.setColumnStretch(1, 1)
 
-            # Chassis (Read-only as it's the primary key/unique identifier here)
-            form_grid.addWidget(QLabel("Chassis Number:"), 0, 0)
+            form_grid.addWidget(QLabel("Chassis Number"), 0, 0)
             chassis_input = QLineEdit(bike.chassis_number)
             chassis_input.setReadOnly(True)
-            chassis_input.setStyleSheet("background-color: #e9ecef;")
             form_grid.addWidget(chassis_input, 0, 1)
 
-            # Engine
-            form_grid.addWidget(QLabel("Engine Number:"), 1, 0)
-            engine_input = QLineEdit(bike.engine_number)
+            form_grid.addWidget(QLabel("Engine Number"), 1, 0)
+            engine_input = QLineEdit(bike.engine_number or "")
             form_grid.addWidget(engine_input, 1, 1)
 
-            # Color
-            form_grid.addWidget(QLabel("Color:"), 2, 0)
-            color_input = QLineEdit(bike.color)
+            form_grid.addWidget(QLabel("Color"), 2, 0)
+            color_input = QLineEdit(bike.color or "")
             form_grid.addWidget(color_input, 2, 1)
 
-            # Status
-            form_grid.addWidget(QLabel("Status:"), 3, 0)
+            form_grid.addWidget(QLabel("Stock Status"), 3, 0)
             status_combo = QComboBox()
-            status_combo.addItems(["IN_STOCK", "SOLD"])
-            status_combo.setCurrentText(bike.status)
+            status_combo.addItems(["In Stock", "Sold"])
+            status_combo.setCurrentText(
+                "In Stock" if bike.status == "IN_STOCK" else (
+                    "Sold" if bike.status == "SOLD" else "In Stock"
+                )
+            )
             form_grid.addWidget(status_combo, 3, 1)
 
             layout.addLayout(form_grid)
             layout.addStretch(1)
 
-            # Buttons
             btn_box = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
             btn_box.accepted.connect(dialog.accept)
             btn_box.rejected.connect(dialog.reject)
             layout.addWidget(btn_box)
 
             if dialog.exec() == QDialog.DialogCode.Accepted:
-                bike.engine_number = engine_input.text().strip()
-                bike.color = color_input.text().strip()
-                bike.status = status_combo.currentText()
-                
+                bike.engine_number = engine_input.text().strip().upper()
+                bike.color = color_input.text().strip().upper()
+                bike.status = "IN_STOCK" if status_combo.currentText() == "In Stock" else "SOLD"
+
                 db.commit()
                 QMessageBox.information(self, "Updated", "Record has been updated successfully.")
                 self._reload_inventory()
@@ -16372,6 +16833,16 @@ class InventoryTableModel(QAbstractTableModel):
     def __init__(self) -> None:
         super().__init__()
         self._rows: List[InventoryRow] = []
+        self._sort_col: int | None = None
+        self._sort_order: Qt.SortOrder = Qt.SortOrder.AscendingOrder
+
+    @staticmethod
+    def _status_label(status: str) -> str:
+        if status == "IN_STOCK":
+            return "In Stock"
+        if status == "SOLD":
+            return "Sold"
+        return status or "—"
 
     def rowCount(self, parent: QModelIndex | None = None) -> int:
         return len(self._rows)
@@ -16391,35 +16862,91 @@ class InventoryTableModel(QAbstractTableModel):
             if col == 1:
                 return row.engine
             if col == 2:
-                return row.model
+                return row.model or "—"
             if col == 3:
-                return row.color
+                return (row.color or "—").upper() if row.color else "—"
             if col == 4:
-                return row.status
-        
+                return self._status_label(row.status)
+
+        if role == Qt.ItemDataRole.ToolTipRole:
+            if col == 4:
+                return f"Stock status: {self._status_label(row.status)}"
+            return self.data(index, Qt.ItemDataRole.DisplayRole)
+
+        if role == Qt.ItemDataRole.FontRole:
+            from PyQt6.QtGui import QFont
+            if col in (0, 4):
+                f = QFont()
+                f.setWeight(QFont.Weight.DemiBold)
+                return f
+
         if role == Qt.ItemDataRole.ForegroundRole:
-            if col == 4: # Status column
+            from PyQt6.QtGui import QColor
+            if col == 0:
+                return QColor("#122033")
+            if col == 4:
                 if row.status == "IN_STOCK":
-                    return Qt.GlobalColor.darkGreen
+                    return QColor("#1e7e4c")
                 if row.status == "SOLD":
-                    return Qt.GlobalColor.red
-                    
+                    return QColor("#b45309")
+                return QColor("#64748b")
+            return QColor("#334155")
+
+        if role == Qt.ItemDataRole.BackgroundRole:
+            from PyQt6.QtGui import QColor
+            if col == 4:
+                if row.status == "IN_STOCK":
+                    return QColor("#eef8f2")
+                if row.status == "SOLD":
+                    return QColor("#fbf6ea")
+
         if role == Qt.ItemDataRole.TextAlignmentRole:
+            if col == 4:
+                return Qt.AlignmentFlag.AlignCenter
             return Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
-                
+
         return None
 
     def headerData(self, section: int, orientation: Qt.Orientation, role: int = Qt.ItemDataRole.DisplayRole):
-        if role != Qt.ItemDataRole.DisplayRole:
-            return None
-        if orientation == Qt.Orientation.Horizontal:
-            if 0 <= section < len(self.headers):
+        if orientation == Qt.Orientation.Horizontal and 0 <= section < len(self.headers):
+            if role == Qt.ItemDataRole.DisplayRole:
                 return self.headers[section]
+            if role == Qt.ItemDataRole.TextAlignmentRole:
+                if section == 4:
+                    return Qt.AlignmentFlag.AlignCenter
+                return Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
         return super().headerData(section, orientation, role)
+
+    def _sort_key(self, row: InventoryRow, col: int):
+        if col == 4:
+            return self._status_label(row.status).lower()
+        values = [
+            row.chassis or "",
+            row.engine or "",
+            row.model or "",
+            row.color or "",
+            row.status or "",
+        ]
+        return values[col].lower() if 0 <= col < len(values) else ""
+
+    def sort(self, column: int, order: Qt.SortOrder = Qt.SortOrder.AscendingOrder) -> None:
+        self._sort_col = column
+        self._sort_order = order
+        self.layoutAboutToBeChanged.emit()
+        self._rows.sort(
+            key=lambda r: self._sort_key(r, column),
+            reverse=(order == Qt.SortOrder.DescendingOrder),
+        )
+        self.layoutChanged.emit()
 
     def update_rows(self, rows: List[InventoryRow]) -> None:
         self.beginResetModel()
-        self._rows = rows
+        self._rows = list(rows)
+        if self._sort_col is not None:
+            self._rows.sort(
+                key=lambda r: self._sort_key(r, self._sort_col),
+                reverse=(self._sort_order == Qt.SortOrder.DescendingOrder),
+            )
         self.endResetModel()
 
 

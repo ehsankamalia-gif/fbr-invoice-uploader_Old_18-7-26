@@ -30,6 +30,19 @@ STAFF_MODULES = [
     ('view_invoices', 'View submitted sales invoices'),
     ('create_invoices', 'Create new sales invoices and upload them to FBR'),
     ('manage_fbr_config', 'View & edit FBR configuration (POS ID, tokens, active environment)'),
+    # Desktop parity modules (shared MySQL tables with the PyQt app)
+    ('view_prices', 'View motorcycle price list'),
+    ('manage_prices', 'Add/edit motorcycle prices'),
+    ('view_dealers', 'View dealer directory'),
+    ('manage_dealers', 'Add/edit dealer records'),
+    ('view_captured_data', 'View browser-captured customer data'),
+    ('manage_captured_data', 'Soft-delete captured data rows'),
+    ('view_advance_bookings', 'View motorcycle advance bookings'),
+    ('manage_advance_bookings', 'Create/update advance bookings'),
+    ('view_quotations', 'View sales quotations'),
+    ('manage_quotations', 'Create/cancel sales quotations'),
+    ('view_sales_reports', 'View sales & FBR submission reports'),
+    ('view_print_document', 'Lookup and reprint FBR invoices by chassis'),
 ]
 
 
@@ -583,3 +596,121 @@ class CapturedData(models.Model):
 
     def __str__(self):
         return f"{self.name} - {self.chassis_number}"
+
+
+class AdvanceBooking(models.Model):
+    """Mirrors desktop `advance_bookings` (shared table)."""
+
+    ACTIVE = 'ACTIVE'
+    DELIVERED = 'DELIVERED'
+    CANCELLED = 'CANCELLED'
+
+    id = models.IntegerField(primary_key=True)
+    booking_number = models.CharField(max_length=50, unique=True)
+    created_at = models.DateTimeField()
+    customer_name = models.CharField(max_length=100)
+    customer_phone = models.CharField(max_length=20, null=True, blank=True)
+    motorcycle_model = models.CharField(max_length=50)
+    model_code = models.CharField(max_length=30, null=True, blank=True)
+    model_seq = models.IntegerField(null=True, blank=True)
+    color = models.CharField(max_length=30)
+    total_price = models.FloatField()
+    advance_paid = models.FloatField()
+    balance_amount = models.FloatField()
+    delivery_paid = models.FloatField(default=0.0)
+    status = models.CharField(max_length=20, default=ACTIVE)
+    delivered_at = models.DateTimeField(null=True, blank=True)
+    advance_remaining = models.FloatField(default=0.0)
+    advance_applied = models.FloatField(default=0.0)
+
+    class Meta:
+        db_table = 'advance_bookings'
+        managed = False
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return self.booking_number
+
+
+class AdvanceBookingModelCounter(models.Model):
+    id = models.IntegerField(primary_key=True)
+    model_code = models.CharField(max_length=30, unique=True)
+    last_seq = models.IntegerField(default=0)
+    updated_at = models.DateTimeField()
+
+    class Meta:
+        db_table = 'advance_booking_model_counters'
+        managed = False
+
+
+class Quotation(models.Model):
+    PENDING = 'PENDING'
+    CANCELLED = 'CANCELLED'
+
+    id = models.IntegerField(primary_key=True)
+    quotation_number = models.CharField(max_length=50, unique=True)
+    created_at = models.DateTimeField()
+    updated_at = models.DateTimeField(null=True, blank=True)
+    customer_name = models.CharField(max_length=100)
+    customer_phone = models.CharField(max_length=20, null=True, blank=True)
+    customer_address = models.CharField(max_length=255, null=True, blank=True)
+    subtotal = models.FloatField(default=0.0)
+    accessories_subtotal = models.FloatField(default=0.0)
+    discount_amount = models.FloatField(default=0.0)
+    total_amount = models.FloatField(default=0.0)
+    valid_until = models.DateTimeField(null=True, blank=True)
+    notes = models.CharField(max_length=500, null=True, blank=True)
+    status = models.CharField(max_length=20, default=PENDING)
+    created_by = models.CharField(max_length=100, null=True, blank=True)
+
+    class Meta:
+        db_table = 'quotations'
+        managed = False
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return self.quotation_number
+
+
+class QuotationItem(models.Model):
+    id = models.IntegerField(primary_key=True)
+    quotation = models.ForeignKey(
+        Quotation, on_delete=models.DO_NOTHING, db_column='quotation_id', related_name='items',
+    )
+    line_no = models.IntegerField(default=1)
+    motorcycle_model = models.CharField(max_length=50)
+    color = models.CharField(max_length=255, null=True, blank=True)
+    quantity = models.FloatField(default=1.0)
+    unit_price = models.FloatField()
+    line_total = models.FloatField()
+
+    class Meta:
+        db_table = 'quotation_items'
+        managed = False
+
+
+class QuotationAccessoryItem(models.Model):
+    id = models.IntegerField(primary_key=True)
+    quotation = models.ForeignKey(
+        Quotation, on_delete=models.DO_NOTHING, db_column='quotation_id', related_name='accessory_items',
+    )
+    line_no = models.IntegerField(default=1)
+    item_name = models.CharField(max_length=100)
+    quantity = models.FloatField(default=1.0)
+    unit_price = models.FloatField()
+    line_total = models.FloatField()
+
+    class Meta:
+        db_table = 'quotation_accessory_items'
+        managed = False
+
+
+class QuotationCounter(models.Model):
+    id = models.IntegerField(primary_key=True)
+    counter_key = models.CharField(max_length=30, unique=True, default='GLOBAL')
+    last_seq = models.IntegerField(default=0)
+    updated_at = models.DateTimeField()
+
+    class Meta:
+        db_table = 'quotation_counters'
+        managed = False

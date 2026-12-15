@@ -27,26 +27,61 @@ function toggleCollapsed() {
   }
 }
 
-const FBR_PORTAL_ROUTES = ['admin-invoices', 'admin-invoice-create', 'admin-fbr-config'];
+const FBR_PORTAL_ROUTES = ['admin-invoices', 'admin-invoice-create', 'admin-fbr-config', 'admin-sales-reports', 'admin-print-document'];
+const SALES_ROUTES = ['admin-advance-bookings', 'admin-quotations', 'admin-sales-reports', 'admin-print-document'];
+const INVENTORY_ROUTES = ['admin-inventory', 'admin-prices', 'admin-captured-data'];
 const fbrPortalOpen = ref(FBR_PORTAL_ROUTES.includes(route.name));
+const salesOpen = ref(SALES_ROUTES.includes(route.name));
+const inventoryOpen = ref(INVENTORY_ROUTES.includes(route.name));
 watch(
   () => route.name,
   (name) => {
     fbrPortalOpen.value = FBR_PORTAL_ROUTES.includes(name);
+    salesOpen.value = SALES_ROUTES.includes(name);
+    inventoryOpen.value = INVENTORY_ROUTES.includes(name);
   },
 );
 
-// Phases 1-4 of the SPA rewrite migrated Dashboard, all read-only reports,
-// "Manage Data" CRUD, and Staff Management to real Vue routes.
+function isGroupOpen(key) {
+  if (key === 'fbr') return fbrPortalOpen.value;
+  if (key === 'sales') return salesOpen.value;
+  if (key === 'inventory') return inventoryOpen.value;
+  return false;
+}
+function toggleGroup(key) {
+  if (key === 'fbr') fbrPortalOpen.value = !fbrPortalOpen.value;
+  else if (key === 'sales') salesOpen.value = !salesOpen.value;
+  else if (key === 'inventory') inventoryOpen.value = !inventoryOpen.value;
+}
+
+// Desktop-aligned admin nav: Sales / Inventory / Directory / FBR / Credit / Portal.
 const mainItems = [
   { perm: 'view_dashboard', label: 'Dashboard', icon: 'fas fa-tachometer-alt', routeName: 'admin-dashboard' },
-  { perm: 'view_customers', label: 'Customers', icon: 'fas fa-users', routeName: 'admin-customers' },
-  { perm: 'view_customer_summary', label: 'Customer Summary', icon: 'fas fa-chart-pie', routeName: 'admin-customer-summary' },
-  { perm: 'view_sales', label: 'Credit Sales', icon: 'fas fa-shopping-cart', routeName: 'admin-sales' },
-  { perm: 'view_payments', label: 'Payments', icon: 'fas fa-credit-card', routeName: 'admin-payments' },
-  { perm: 'view_inventory', label: 'Inventory', icon: 'fas fa-motorcycle', routeName: 'admin-inventory' },
   {
-    type: 'group', label: 'FBR Portal', icon: 'fas fa-file-invoice',
+    type: 'group', label: 'Sales', icon: 'fas fa-receipt', openKey: 'sales',
+    children: [
+      { perm: 'create_invoices', label: 'Create Invoice', icon: 'fas fa-file-invoice-dollar', routeName: 'admin-invoice-create' },
+      { perm: 'view_sales_reports', label: 'Sales & FBR Reports', icon: 'fas fa-chart-line', routeName: 'admin-sales-reports' },
+      { perm: 'view_advance_bookings', label: 'Advance Booking', icon: 'fas fa-calendar-check', routeName: 'admin-advance-bookings' },
+      { perm: 'view_quotations', label: 'Quotations', icon: 'fas fa-file-alt', routeName: 'admin-quotations' },
+      { perm: 'view_print_document', label: 'Print Document', icon: 'fas fa-print', routeName: 'admin-print-document' },
+      { perm: 'view_sales', label: 'Credit Sales', icon: 'fas fa-shopping-cart', routeName: 'admin-sales' },
+      { perm: 'view_payments', label: 'Payments', icon: 'fas fa-credit-card', routeName: 'admin-payments' },
+    ],
+  },
+  {
+    type: 'group', label: 'Inventory', icon: 'fas fa-warehouse', openKey: 'inventory',
+    children: [
+      { perm: 'view_inventory', label: 'Motorcycle Stock', icon: 'fas fa-motorcycle', routeName: 'admin-inventory' },
+      { perm: 'view_prices', label: 'Prices', icon: 'fas fa-tags', routeName: 'admin-prices' },
+      { perm: 'view_captured_data', label: 'Captured Data', icon: 'fas fa-camera', routeName: 'admin-captured-data' },
+    ],
+  },
+  { perm: 'view_customers', label: 'Customers', icon: 'fas fa-users', routeName: 'admin-customers' },
+  { perm: 'view_dealers', label: 'Dealers', icon: 'fas fa-handshake', routeName: 'admin-dealers' },
+  { perm: 'view_customer_summary', label: 'Customer Summary', icon: 'fas fa-chart-pie', routeName: 'admin-customer-summary' },
+  {
+    type: 'group', label: 'FBR Portal', icon: 'fas fa-file-invoice', openKey: 'fbr',
     children: [
       { perm: 'view_invoices', label: 'Invoices', icon: 'fas fa-file-invoice', routeName: 'admin-invoices' },
       { perm: 'manage_fbr_config', label: 'FBR Configuration', icon: 'fas fa-cog', routeName: 'admin-fbr-config' },
@@ -130,13 +165,13 @@ async function logout() {
               <button
                 v-if="item.children.some((c) => auth.can(c.perm))"
                 type="button"
-                @click="fbrPortalOpen = !fbrPortalOpen"
+                @click="toggleGroup(item.openKey)"
                 class="sidebar-link w-full flex items-center justify-between px-4 py-3 rounded-lg mb-2"
               >
                 <span class="flex items-center"><i :class="item.icon" class="w-6 mr-3"></i>{{ item.label }}</span>
-                <i class="fas fa-chevron-down text-xs transition-transform" :class="{ 'rotate-180': fbrPortalOpen }"></i>
+                <i class="fas fa-chevron-down text-xs transition-transform" :class="{ 'rotate-180': isGroupOpen(item.openKey) }"></i>
               </button>
-              <template v-if="fbrPortalOpen">
+              <template v-if="isGroupOpen(item.openKey)">
                 <router-link
                   v-for="child in item.children.filter((c) => auth.can(c.perm))"
                   :key="child.label"
