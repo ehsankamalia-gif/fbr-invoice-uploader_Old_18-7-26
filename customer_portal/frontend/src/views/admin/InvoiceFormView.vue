@@ -1,10 +1,14 @@
 <script setup>
-import { reactive, ref, computed, onMounted } from 'vue';
-import { getInvoiceFormOptions, getInvoicePricePreview, getInvoicePricePreviewByModel, createInvoice, lookupCustomerByCnic } from '../../api/invoices';
+import { reactive, ref, computed, onMounted, nextTick } from 'vue';
+import { getInvoiceFormOptions, getInvoicePricePreview, getInvoicePricePreviewByModel, createInvoice, lookupCustomerByCnic, searchBusinessNames } from '../../api/invoices';
 import FormField from '../../components/ui/FormField.vue';
 import SearchableSelect from '../../components/ui/SearchableSelect.vue';
 import LoadingSpinner from '../../components/ui/LoadingSpinner.vue';
 import { fmt } from '../../utils/format';
+import {
+  addressRule, amountRule, cnicRule, discountRule, formatNtnValue, machineNumberRule,
+  moneyNonNegativeRule, ntnNote, personNameRule, phoneRule, referenceUsinRule, requiredRule,
+} from '../../utils/invoiceValidation';
 
 const loading = ref(true);
 const saving = ref(false);
@@ -23,6 +27,7 @@ const form = reactive({
   engine_number: '',
   product_model_id: '',
   color: '',
+  business_name: '',
   buyer_cnic: '',
   buyer_name: '',
   buyer_father_name: '',
@@ -101,12 +106,64 @@ async function onCnicInput(val) {
   // was in flight - only apply it if this is still the current CNIC.
   if (data.customer && form.buyer_cnic === formatted) {
     const c = data.customer;
+    if (c.business_name) form.business_name = c.business_name;
     if (c.name) form.buyer_name = c.name;
     if (c.father_name) form.buyer_father_name = c.father_name;
     if (c.phone) form.buyer_phone = formatPhoneValue(c.phone);
     if (c.address) form.buyer_address = c.address;
+    if (c.ntn) form.buyer_ntn = formatNtnValue(c.ntn);
     if (c.type) form.buyer_type = c.type;
   }
+}
+
+const businessResults = ref([]);
+const businessOpen = ref(false);
+let businessSearchTimer = null;
+let businessSearchSeq = 0;
+
+function onBusinessInput(val) {
+  form.business_name = val;
+  window.clearTimeout(businessSearchTimer);
+  const query = (val || '').trim();
+  if (!query) {
+    businessResults.value = [];
+    businessOpen.value = false;
+    return;
+  }
+  businessSearchTimer = window.setTimeout(async () => {
+    const seq = ++businessSearchSeq;
+    try {
+      const data = await searchBusinessNames(query);
+      if (seq !== businessSearchSeq || form.business_name.trim() !== query) return;
+      businessResults.value = data.results || [];
+      businessOpen.value = true;
+    } catch (e) {
+      if (seq === businessSearchSeq) {
+        businessResults.value = [];
+        businessOpen.value = false;
+      }
+    }
+  }, 200);
+}
+
+function selectBusiness(dealer) {
+  form.business_name = dealer.business_name || '';
+  if (dealer.cnic) {
+    form.buyer_cnic = formatCnicValue(dealer.cnic);
+    lastCnicLookup = form.buyer_cnic;
+  }
+  if (dealer.name) form.buyer_name = formatNameValue(dealer.name);
+  if (dealer.father_name) form.buyer_father_name = formatNameValue(dealer.father_name);
+  if (dealer.phone) form.buyer_phone = formatPhoneValue(dealer.phone);
+  if (dealer.address) form.buyer_address = dealer.address;
+  if (dealer.ntn) form.buyer_ntn = formatNtnValue(dealer.ntn);
+  form.buyer_type = dealer.type || 'DEALER';
+  businessOpen.value = false;
+  businessResults.value = [];
+}
+
+function closeBusinessList() {
+  window.setTimeout(() => { businessOpen.value = false; }, 150);
 }
 function onPhoneInput(val) {
   form.buyer_phone = formatPhoneValue(val);
@@ -116,6 +173,9 @@ function onNameInput(val) {
 }
 function onFatherNameInput(val) {
   form.buyer_father_name = formatNameValue(val);
+}
+function onNtnInput(val) {
+  form.buyer_ntn = formatNtnValue(val);
 }
 
 const motorcycleOptions = computed(() =>
@@ -163,35 +223,76 @@ const totalAmount = computed(() => {
   return fmt(perUnit * qty);
 });
 
-const NAME_PATTERN = /^[A-Za-z]+( [A-Za-z]+)*$/;
+const FIELD_LABELS = {
+  buyer_cnic: 'CNIC',
+  buyer_name: 'Name',
+  buyer_father_name: 'Father Name',
+  buyer_phone: 'Phone',
+  buyer_address: 'Address',
+  product_model_id: 'Model',
+  color: 'Color',
+  chassis_number: 'Chassis Number',
+  engine_number: 'Engine Number',
+  ref_usin: 'Reference USIN',
+  sale_value: 'Sale Value',
+  tax_charged: 'Tax Charged',
+  further_tax: 'Further Tax',
+  discount: 'Discount',
+};
 
-// Returns the first failing { field, message }, or null if everything
-// required for submission is filled in and correctly formatted. Shared by
-// isFormValid (drives the submit button) and submit() (shows the error
-// inline if it's somehow triggered anyway, e.g. pressing Enter).
-function firstValidationError() {
-  if (!form.product_model_id) return { field: 'product_model_id', message: 'Model is required.' };
-  if (!form.color) return { field: 'color', message: 'Color is required.' };
-  if (!form.chassis_number.trim()) {
-    return { field: 'chassis_number', message: 'Chassis number is required.' };
+const touched = reactive({});
+const submitted = ref(false);
+const serverErrors = ref({});
+
+function fieldMessage(field) {
+  switch (field) {
+    case 'buyer_cnic': return cnicRule(form.buyer_cnic);
+    case 'buyer_name': return personNameRule('Buyer name', form.buyer_name);
+    case 'buyer_father_name': return personNameRule('Father name', form.buyer_father_name);
+    case 'buyer_phone': return phoneRule(form.buyer_phone);
+    case 'buyer_address': return addressRule(form.buyer_address);
+    case 'product_model_id': return requiredRule('Model is required.', form.product_model_id);
+    case 'color': return requiredRule('Color is required.', form.color);
+    case 'chassis_number': return machineNumberRule('Chassis number', form.chassis_number);
+    case 'engine_number': return machineNumberRule('Engine number', form.engine_number);
+    case 'ref_usin': return referenceUsinRule(form.invoice_type, form.ref_usin);
+    case 'sale_value': return amountRule(form.sale_value);
+    case 'tax_charged': return moneyNonNegativeRule('Tax charged', form.tax_charged);
+    case 'further_tax': return moneyNonNegativeRule('Further tax', form.further_tax);
+    case 'discount': return discountRule(form.discount, form.sale_value, form.tax_charged, form.further_tax, form.quantity);
+    default: return '';
   }
-  if (!form.engine_number.trim()) {
-    return { field: 'engine_number', message: 'Engine number is required.' };
-  }
-  const cnicDigits = form.buyer_cnic.replace(/\D/g, '');
-  if (cnicDigits.length !== 13) return { field: 'buyer_cnic', message: 'CNIC must be exactly 13 digits.' };
-  if (!NAME_PATTERN.test(form.buyer_name.trim())) return { field: 'buyer_name', message: 'Name is required (letters only).' };
-  if (!NAME_PATTERN.test(form.buyer_father_name.trim())) return { field: 'buyer_father_name', message: 'Father name is required (letters only).' };
-  if (form.buyer_phone.length !== 11) return { field: 'buyer_phone', message: 'Phone number must be exactly 11 digits.' };
-  if (!form.buyer_address.trim()) return { field: 'buyer_address', message: 'Address is required.' };
-  if (!(Number(form.sale_value) > 0)) return { field: 'sale_value', message: 'Sale value must be greater than zero.' };
-  if (refUsinRequired(form.invoice_type) && !form.ref_usin.trim()) {
-    return { field: 'ref_usin', message: 'Reference USIN is required for a debit or credit note.' };
-  }
-  return null;
 }
 
-const isFormValid = computed(() => firstValidationError() === null);
+function shownError(field) {
+  const client = fieldMessage(field);
+  if ((submitted.value || touched[field]) && client) return client;
+  const server = serverErrors.value[field];
+  if (Array.isArray(server)) return server[0] || '';
+  return server || '';
+}
+
+const visibleIssues = computed(() => Object.keys(FIELD_LABELS)
+  .filter((field) => shownError(field))
+  .map((field) => ({ field, label: FIELD_LABELS[field], message: shownError(field) })));
+
+const ntnHint = computed(() => (touched.buyer_ntn || submitted.value ? ntnNote(form.buyer_ntn) : ''));
+
+function onFormFocusOut(event) {
+  const holder = event.target?.closest?.('[data-field]');
+  if (!holder) return;
+  const next = event.relatedTarget;
+  if (next && holder.contains(next)) return;
+  touched[holder.dataset.field] = true;
+}
+
+function focusField(field) {
+  const holder = document.getElementById(`field-${field}`);
+  if (!holder) return;
+  holder.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  const control = holder.querySelector('input, select, textarea');
+  if (control) control.focus();
+}
 
 onMounted(async () => {
   const data = await getInvoiceFormOptions();
@@ -248,13 +349,13 @@ async function onChassisChange() {
 async function submit() {
   errorMessage.value = '';
   errors.value = {};
+  serverErrors.value = {};
+  submitted.value = true;
 
-  const firstError = firstValidationError();
-  if (firstError) {
-    errors.value = { [firstError.field]: [firstError.message] };
-    if (firstError.field === 'ref_usin' || firstError.field === 'invoice_type') {
-      fbrAdvancedOpen.value = true;
-    }
+  if (visibleIssues.value.length) {
+    if (visibleIssues.value.some((issue) => issue.field === 'ref_usin')) fbrAdvancedOpen.value = true;
+    await nextTick();
+    focusField(visibleIssues.value[0].field);
     return;
   }
 
@@ -264,9 +365,16 @@ async function submit() {
   } catch (e) {
     const data = e.response?.data;
     if (data && typeof data === 'object') {
-      errors.value = data;
-      if (!data.detail) errorMessage.value = '';
-      else errorMessage.value = data.detail;
+      const { detail, ...fieldErrors } = data;
+      serverErrors.value = fieldErrors;
+      submitted.value = true;
+      errorMessage.value = detail || '';
+      const firstField = Object.keys(fieldErrors)[0];
+      if (firstField === 'ref_usin') fbrAdvancedOpen.value = true;
+      if (firstField) {
+        await nextTick();
+        focusField(firstField);
+      }
     } else {
       errorMessage.value = 'Failed to create invoice.';
     }
@@ -279,11 +387,17 @@ function startNewInvoice() {
   result.value = null;
   errorMessage.value = '';
   errors.value = {};
+  serverErrors.value = {};
+  submitted.value = false;
+  Object.keys(touched).forEach((key) => { delete touched[key]; });
   lastCnicLookup = null;
   form.chassis_number = '';
   form.engine_number = '';
   form.product_model_id = '';
   form.color = '';
+  form.business_name = '';
+  businessResults.value = [];
+  businessOpen.value = false;
   form.buyer_cnic = '';
   form.buyer_name = '';
   form.buyer_father_name = '';
@@ -367,34 +481,89 @@ function startNewInvoice() {
 
       <p v-if="errorMessage" class="mb-6 p-4 bg-red-50 text-red-700 rounded-lg text-sm">{{ errorMessage }}</p>
 
-      <form @submit.prevent="submit">
+      <form @submit.prevent="submit" @focusout="onFormFocusOut">
+        <div v-if="visibleIssues.length" class="validation-banner" role="alert">
+          <p class="validation-title">
+            <i class="fas fa-exclamation-triangle"></i>
+            Please fix {{ visibleIssues.length }} item{{ visibleIssues.length === 1 ? '' : 's' }} before submitting
+          </p>
+          <p class="validation-body">
+            <button
+              v-for="issue in visibleIssues"
+              :key="issue.field"
+              type="button"
+              @click="focusField(issue.field)"
+            >{{ issue.label }}</button>
+          </p>
+        </div>
+
         <h3 class="section-title"><i class="fas fa-user"></i>Buyer</h3>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-6 mb-6">
-          <FormField
-            label="CNIC" required placeholder="33302-0085847-5" maxlength="15"
-            :model-value="form.buyer_cnic" @update:modelValue="onCnicInput"
-            :error="errors.buyer_cnic?.[0]"
-          />
-          <FormField
-            label="Name" required placeholder="e.g. Muhammad Ali"
-            :model-value="form.buyer_name" @update:modelValue="onNameInput"
-            :error="errors.buyer_name?.[0]"
-          />
-          <FormField
-            label="Father Name" required placeholder="e.g. Ahmed Khan"
-            :model-value="form.buyer_father_name" @update:modelValue="onFatherNameInput"
-            :error="errors.buyer_father_name?.[0]"
-          />
-          <FormField label="NTN" placeholder="e.g. 1234567-8 (optional)" v-model="form.buyer_ntn" />
-          <FormField
-            label="Phone" required placeholder="03021425133" maxlength="11"
-            :model-value="form.buyer_phone" @update:modelValue="onPhoneInput"
-            :error="errors.buyer_phone?.[0]"
-          />
-          <FormField
-            label="Address" required placeholder="House/Street, Area, City" v-model="form.buyer_address"
-            :error="errors.buyer_address?.[0]"
-          />
+          <div class="sm:col-span-2 business-lookup">
+            <label for="invoice-business-name">Business Name</label>
+            <input
+              id="invoice-business-name"
+              :value="form.business_name"
+              placeholder="Type a business name..."
+              autocomplete="off"
+              @input="onBusinessInput($event.target.value)"
+              @focus="form.business_name.trim() && businessResults.length && (businessOpen = true)"
+              @blur="closeBusinessList"
+            />
+            <div v-if="businessOpen" class="business-menu">
+              <button
+                v-for="dealer in businessResults"
+                :key="dealer.id"
+                type="button"
+                @mousedown.prevent="selectBusiness(dealer)"
+              >
+                <span class="business-title">{{ dealer.business_name }}</span>
+                <span class="business-meta">{{ dealer.name }}<template v-if="dealer.phone"> · {{ dealer.phone }}</template></span>
+              </button>
+              <p v-if="!businessResults.length" class="business-empty">No matching business</p>
+            </div>
+          </div>
+          <div id="field-buyer_cnic" data-field="buyer_cnic">
+            <FormField
+              label="CNIC" required placeholder="33302-0085847-5" maxlength="15"
+              :model-value="form.buyer_cnic" @update:modelValue="onCnicInput"
+              :error="shownError('buyer_cnic')"
+            />
+          </div>
+          <div id="field-buyer_name" data-field="buyer_name">
+            <FormField
+              label="Name" required placeholder="e.g. Muhammad Ali"
+              :model-value="form.buyer_name" @update:modelValue="onNameInput"
+              :error="shownError('buyer_name')"
+            />
+          </div>
+          <div id="field-buyer_father_name" data-field="buyer_father_name">
+            <FormField
+              label="Father Name" required placeholder="e.g. Ahmed Khan"
+              :model-value="form.buyer_father_name" @update:modelValue="onFatherNameInput"
+              :error="shownError('buyer_father_name')"
+            />
+          </div>
+          <div id="field-buyer_ntn" data-field="buyer_ntn">
+            <FormField
+              label="NTN" placeholder="1234567-8 (optional)" maxlength="9"
+              :model-value="form.buyer_ntn" @update:modelValue="onNtnInput"
+            />
+            <p v-if="ntnHint" class="ntn-note">{{ ntnHint }}</p>
+          </div>
+          <div id="field-buyer_phone" data-field="buyer_phone">
+            <FormField
+              label="Phone" required placeholder="03021425133" maxlength="11"
+              :model-value="form.buyer_phone" @update:modelValue="onPhoneInput"
+              :error="shownError('buyer_phone')"
+            />
+          </div>
+          <div id="field-buyer_address" data-field="buyer_address">
+            <FormField
+              label="Address" required placeholder="House/Street, Area, City" v-model="form.buyer_address"
+              :error="shownError('buyer_address')"
+            />
+          </div>
           <FormField
             label="Buyer Type" type="select" v-model="form.buyer_type"
             :options="[{ value: 'INDIVIDUAL', label: 'Individual' }, { value: 'DEALER', label: 'Dealer' }]"
@@ -405,33 +574,39 @@ function startNewInvoice() {
         <section class="product-payment-section mb-8">
           <header class="product-payment-header">PRODUCT &amp; PAYMENT DETAILS</header>
           <div class="product-payment-body grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-5">
-            <FormField
-              label="Model" type="select" required
-              v-model="form.product_model_id" :options="productModelOptions"
-              @update:modelValue="onModelChange"
-              :error="errors.product_model_id?.[0]"
-            />
-            <div>
+            <div id="field-product_model_id" data-field="product_model_id">
+              <FormField
+                label="Model" type="select" required
+                v-model="form.product_model_id" :options="productModelOptions"
+                @update:modelValue="onModelChange"
+                :error="shownError('product_model_id')"
+              />
+            </div>
+            <div id="field-color" data-field="color">
               <FormField
                 label="Color" type="select" required
                 v-model="form.color" :options="colorSelectOptions"
                 @update:modelValue="onColorChange"
-                :error="errors.color?.[0]"
+                :error="shownError('color')"
               />
               <p v-if="stockHint" class="stock-hint">{{ stockHint }}</p>
             </div>
 
-            <SearchableSelect
-              label="Chassis Number" required allow-custom input-shows-value
-              placeholder="Type chassis number..."
-              v-model="form.chassis_number" :options="motorcycleOptions"
-              @update:modelValue="onChassisChange"
-              :error="errors.chassis_number?.[0]"
-            />
-            <FormField
-              label="Engine Number" required placeholder="Engine number"
-              v-model="form.engine_number" :error="errors.engine_number?.[0]"
-            />
+            <div id="field-chassis_number" data-field="chassis_number">
+              <SearchableSelect
+                label="Chassis Number" required allow-custom input-shows-value
+                placeholder="Type chassis number..."
+                v-model="form.chassis_number" :options="motorcycleOptions"
+                @update:modelValue="onChassisChange"
+                :error="shownError('chassis_number')"
+              />
+            </div>
+            <div id="field-engine_number" data-field="engine_number">
+              <FormField
+                label="Engine Number" required placeholder="Engine number"
+                v-model="form.engine_number" :error="shownError('engine_number')"
+              />
+            </div>
 
             <FormField
               label="Payment Mode" type="select" v-model="form.payment_mode"
@@ -479,22 +654,26 @@ function startNewInvoice() {
                 </option>
               </select>
             </div>
-            <FormField
-              label="Reference USIN (RefUSIN)"
-              :required="refUsinRequired(form.invoice_type)"
-              placeholder="Required for Debit/Credit notes. Leave blank for New invoices."
-              v-model="form.ref_usin"
-              :error="errors.ref_usin?.[0]"
-            />
+            <div id="field-ref_usin" data-field="ref_usin">
+              <FormField
+                label="Reference USIN (RefUSIN)"
+                :required="refUsinRequired(form.invoice_type)"
+                placeholder="Required for Debit/Credit notes. Leave blank for New invoices."
+                v-model="form.ref_usin"
+                :error="shownError('ref_usin')"
+              />
+            </div>
           </div>
         </div>
 
         <h3 class="section-title"><i class="fas fa-coins"></i>Pricing</h3>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-6 mb-6">
-          <FormField
-            label="Sale Value (per unit, excl. tax)" type="number" required placeholder="0.00"
-            v-model="form.sale_value" :error="errors.sale_value?.[0]"
-          />
+          <div id="field-sale_value" data-field="sale_value">
+            <FormField
+              label="Sale Value (per unit, excl. tax)" type="number" required placeholder="0.00"
+              v-model="form.sale_value" :error="shownError('sale_value')"
+            />
+          </div>
           <div>
             <label class="block text-sm font-semibold text-gray-700 mb-2">Tax Rate (%)</label>
             <input
@@ -502,9 +681,15 @@ function startNewInvoice() {
               class="w-full px-4 py-3 border border-gray-300 rounded-lg bg-gray-50 text-gray-600"
             />
           </div>
-          <FormField label="Tax Charged (per unit)" type="number" placeholder="0.00" v-model="form.tax_charged" />
-          <FormField label="Further Tax (per unit)" type="number" placeholder="0.00" v-model="form.further_tax" />
-          <FormField label="Discount" type="number" placeholder="0.00" v-model="form.discount" />
+          <div id="field-tax_charged" data-field="tax_charged">
+            <FormField label="Tax Charged (per unit)" type="number" placeholder="0.00" v-model="form.tax_charged" :error="shownError('tax_charged')" />
+          </div>
+          <div id="field-further_tax" data-field="further_tax">
+            <FormField label="Further Tax (per unit)" type="number" placeholder="0.00" v-model="form.further_tax" :error="shownError('further_tax')" />
+          </div>
+          <div id="field-discount" data-field="discount">
+            <FormField label="Discount" type="number" placeholder="0.00" v-model="form.discount" :error="shownError('discount')" />
+          </div>
         </div>
 
         <p class="total-bar mb-6"><span>Total Amount</span><strong>Rs. {{ totalAmount }}</strong></p>
@@ -514,8 +699,7 @@ function startNewInvoice() {
             Cancel
           </router-link>
           <button
-            type="submit" :disabled="saving || !isFormValid"
-            :title="!isFormValid ? 'Fill in all required fields correctly first' : ''"
+            type="submit" :disabled="saving"
             class="btn-submit px-6 py-3 bg-gradient-to-r from-blue-500 to-blue-600 text-white font-semibold rounded-lg hover:shadow-lg transition-all disabled:opacity-60 disabled:cursor-not-allowed"
           >
             <i class="fas fa-paper-plane mr-2"></i>{{ saving ? 'Uploading to FBR...' : 'Create & Upload' }}
@@ -551,6 +735,68 @@ function startNewInvoice() {
   border: 1px solid #e2e8f0;
   border-radius: 999px;
 }
+.validation-banner {
+  margin-bottom: 1.5rem;
+  padding: 0.9rem 1.1rem;
+  background: #fdeeed;
+  border: 1px solid #f3c4c0;
+  border-left: 5px solid #c0392b;
+  border-radius: 12px;
+}
+.validation-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 0.45rem;
+  color: #8f2a20;
+  font-size: 0.95rem;
+  font-weight: 800;
+}
+.validation-body { margin: 0; display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.validation-body button {
+  padding: 0.15rem 0.55rem;
+  color: #8f2a20;
+  font-size: 0.8rem;
+  font-weight: 700;
+  background: #fff;
+  border: 1px solid #f3c4c0;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.validation-body button:hover { background: #fff5f4; }
+.ntn-note { margin-top: 0.35rem; font-size: 0.78rem; font-weight: 600; color: #9a6700; }
+
+.business-lookup { position: relative; }
+.business-menu {
+  position: absolute;
+  z-index: 30;
+  left: 0;
+  right: 0;
+  margin-top: 0.25rem;
+  max-height: 16rem;
+  overflow-y: auto;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  box-shadow: 0 12px 28px -16px rgba(15, 23, 42, 0.45);
+}
+.business-menu button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  padding: 0.55rem 0.9rem;
+  text-align: left;
+  background: #fff;
+  border: 0;
+  border-bottom: 1px solid #f1f5f9;
+  cursor: pointer;
+}
+.business-menu button:hover { background: #eff6ff; }
+.business-title { font-size: 0.9rem; font-weight: 700; color: #0f172a; }
+.business-meta { font-size: 0.75rem; color: #64748b; }
+.business-empty { margin: 0; padding: 0.7rem 0.9rem; font-size: 0.85rem; color: #64748b; }
+
 .invoice-meta i { color: #94a3b8; font-size: 0.75rem; }
 .invoice-meta strong { color: #0f172a; font-weight: 700; letter-spacing: 0.02em; }
 

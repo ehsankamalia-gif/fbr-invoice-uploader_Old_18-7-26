@@ -8,5 +8,7 @@ export const getInvoicePricePreviewByModel = (productModelId, color) =>
 export const createInvoice = (data) => api.post('admin/invoices/create/', data).then((r) => r.data);
 export const lookupCustomerByCnic = (cnic) =>
   api.get('admin/invoices/customer-lookup/', { params: { cnic } }).then((r) => r.data);
+export const searchBusinessNames = (q) =>
+  api.get('admin/invoices/business-lookup/', { params: { q } }).then((r) => r.data);
 export const listInvoices = (search) =>
   api.get('admin/invoices/', { params: search ? { search } : {} }).then((r) => r.data);

@@ -6,6 +6,7 @@ submission outcomes (SYNCED/FAILED/PENDING semantics, echo detection) -
 this is a deliberate port, not an import, so the two apps stay fully
 independent (see portal/fbr_client.py's module docstring)."""
 import logging
+import re
 from datetime import datetime, timedelta
 from datetime import timezone as dt_timezone
 
@@ -149,6 +150,37 @@ def _ref_usin_required(invoice_type_label: str) -> bool:
     return 'debit' in label or 'credit' in label
 
 
+_CNIC_RE = re.compile(r'^\d{5}-\d{7}-\d$')
+_PHONE_RE = re.compile(r'^03\d{9}$')
+_NTN_COMPLETE = re.compile(r'^\d{7}(?:-\d)?$')
+
+
+def _ntn_for_fbr(text: str) -> str:
+    """Blank, a dash, an incomplete value, or all-one-digit NTN is omitted."""
+    value = (text or '').strip()
+    if value == '' or set(value) <= {'-'}:
+        return ''
+    if not _NTN_COMPLETE.fullmatch(value):
+        return ''
+    digits = ''.join(ch for ch in value if ch.isdigit())
+    if len(set(digits)) == 1:
+        return ''
+    return value
+
+
+def _machine_number_error(label: str, text: str) -> str | None:
+    value = (text or '').strip()
+    if not value:
+        return f'{label} is required.'
+    if any(ch.isspace() for ch in value):
+        return f'{label} cannot contain spaces.'
+    if len(value) < 4:
+        return f'{label} must be at least 4 characters.'
+    if not any(ch.isalnum() for ch in value):
+        return f'{label} must include letters or digits.'
+    return None
+
+
 def create_invoice(data: dict) -> Invoice:
     """Creates an Invoice + single InvoiceItem for one motorcycle chassis
     and immediately attempts to upload it to FBR, exactly like the desktop
@@ -158,40 +190,58 @@ def create_invoice(data: dict) -> Invoice:
     NOT raise - the Invoice is still saved locally with sync_status FAILED
     or PENDING, same as the desktop app, so it shows up for follow-up."""
     chassis_number = (data.get('chassis_number') or '').strip().upper()
-    if not chassis_number:
-        raise InvoiceValidationError('Chassis number is required.', field='chassis_number')
+    chassis_error = _machine_number_error('Chassis number', chassis_number)
+    if chassis_error:
+        raise InvoiceValidationError(chassis_error, field='chassis_number')
+
+    engine_number_raw = (data.get('engine_number') or '').strip().upper()
+    engine_error = _machine_number_error('Engine number', engine_number_raw)
+    if engine_error:
+        raise InvoiceValidationError(engine_error, field='engine_number')
 
     buyer_cnic = (data.get('buyer_cnic') or '').strip()
     if not buyer_cnic:
-        raise InvoiceValidationError('Buyer CNIC is required.', field='buyer_cnic')
+        raise InvoiceValidationError('CNIC is required.', field='buyer_cnic')
+    if not _CNIC_RE.fullmatch(buyer_cnic):
+        raise InvoiceValidationError('Format must be 12345-1234567-1.', field='buyer_cnic')
     cnic_digits = ''.join(ch for ch in buyer_cnic if ch.isdigit())
-    if len(cnic_digits) != 13:
-        raise InvoiceValidationError('Buyer CNIC must be exactly 13 digits.', field='buyer_cnic')
+    if len(set(cnic_digits)) == 1:
+        raise InvoiceValidationError('CNIC cannot be the same digit repeated.', field='buyer_cnic')
 
-    # Matches the desktop app's own required-field list for this form
-    # (_check_invoice_form_completeness): CNIC, name, father name, phone,
-    # address are all mandatory - only NTN is optional.
+    # Same field rules as the desktop invoice form (form_validation.py).
+    # NTN is optional: a blank or incomplete value is omitted, not rejected.
     buyer_name = (data.get('buyer_name') or '').strip()
-    if not buyer_name:
+    name_letters = sum(1 for ch in buyer_name if ch.isalpha())
+    if name_letters == 0:
         raise InvoiceValidationError('Buyer name is required.', field='buyer_name')
-    if not all(ch.isalpha() or ch.isspace() for ch in buyer_name):
-        raise InvoiceValidationError('Buyer name must contain letters only.', field='buyer_name')
+    if name_letters < 3 or not all(ch.isalpha() or ch.isspace() for ch in buyer_name):
+        raise InvoiceValidationError('Buyer name must be at least 3 letters.', field='buyer_name')
 
     buyer_father_name = (data.get('buyer_father_name') or '').strip()
-    if not buyer_father_name:
+    father_letters = sum(1 for ch in buyer_father_name if ch.isalpha())
+    if father_letters == 0:
         raise InvoiceValidationError('Father name is required.', field='buyer_father_name')
-    if not all(ch.isalpha() or ch.isspace() for ch in buyer_father_name):
-        raise InvoiceValidationError('Father name must contain letters only.', field='buyer_father_name')
+    if father_letters < 3 or not all(ch.isalpha() or ch.isspace() for ch in buyer_father_name):
+        raise InvoiceValidationError('Father name must be at least 3 letters.', field='buyer_father_name')
 
     buyer_phone = (data.get('buyer_phone') or '').strip()
     if not buyer_phone:
-        raise InvoiceValidationError('Buyer phone number is required.', field='buyer_phone')
-    if len(buyer_phone) != 11 or not buyer_phone.isdigit():
-        raise InvoiceValidationError('Buyer phone number must be exactly 11 digits.', field='buyer_phone')
+        raise InvoiceValidationError('Cell number is required.', field='buyer_phone')
+    if not _PHONE_RE.fullmatch(buyer_phone):
+        raise InvoiceValidationError('Format must be 03XXXXXXXXX.', field='buyer_phone')
 
     buyer_address = (data.get('buyer_address') or '').strip()
     if not buyer_address:
-        raise InvoiceValidationError('Buyer address is required.', field='buyer_address')
+        raise InvoiceValidationError('Address is required.', field='buyer_address')
+    if len(buyer_address) < 5:
+        raise InvoiceValidationError('Address must be at least 5 characters.', field='buyer_address')
+
+    buyer_ntn = _ntn_for_fbr(data.get('buyer_ntn') or '')
+
+    if not data.get('product_model_id'):
+        raise InvoiceValidationError('Model is required.', field='product_model_id')
+    if not (data.get('color') or '').strip():
+        raise InvoiceValidationError('Color is required.', field='color')
 
     invoice_type_raw = (data.get('invoice_type') or '11 - 3rd Schedule New').strip()
     invoice_type_label = _map_invoice_type_label(invoice_type_raw)
@@ -236,9 +286,7 @@ def create_invoice(data: dict) -> Invoice:
             if not product_model:
                 raise InvoiceValidationError('Selected model was not found.', field='product_model_id')
 
-            engine_number = (data.get('engine_number') or '').strip().upper()
-            if not engine_number:
-                engine_number = f'UNKNOWN-{chassis_number}'
+            engine_number = engine_number_raw
 
             motorcycle = Motorcycle(
                 chassis_number=chassis_number,
@@ -272,6 +320,12 @@ def create_invoice(data: dict) -> Invoice:
 
         if unit_sale_value <= 0:
             raise InvoiceValidationError('Sale value must be greater than zero.', field='sale_value')
+        if unit_tax_charged < 0:
+            raise InvoiceValidationError('Tax charged cannot be negative.', field='tax_charged')
+        if unit_further_tax < 0:
+            raise InvoiceValidationError('Further tax cannot be negative.', field='further_tax')
+        if discount < 0:
+            raise InvoiceValidationError('Discount cannot be negative.', field='discount')
 
         # sale_value/tax_charged/further_tax are per-unit; the invoice/item
         # line reports the quantity-scaled total (standard invoicing
@@ -297,8 +351,8 @@ def create_invoice(data: dict) -> Invoice:
             # Existing customer: don't overwrite permanent details (name,
             # father_name, phone, address) from the invoice form - only
             # NTN/type/is_deleted, matching desktop invoice_service.py.
-            if data.get('buyer_ntn'):
-                customer.ntn = (data.get('buyer_ntn') or '').upper()
+            if buyer_ntn:
+                customer.ntn = buyer_ntn.upper()
             # A converted party (converted_to_customer_at set) is never
             # re-promoted by the form; only a deliberate conversion can
             # change its type (same rule as the desktop app).
@@ -311,7 +365,7 @@ def create_invoice(data: dict) -> Invoice:
                 cnic=buyer_cnic,
                 name=buyer_name.upper(),
                 father_name=buyer_father_name.upper(),
-                ntn=(data.get('buyer_ntn') or '').upper(),
+                ntn=buyer_ntn.upper(),
                 phone=buyer_phone,
                 address=buyer_address.upper(),
                 type=buyer_type,

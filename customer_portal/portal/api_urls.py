@@ -70,6 +70,7 @@ urlpatterns = [
     path('admin/invoices/price-preview/<int:motorcycle_id>/', api_invoice_views.invoice_price_preview_view, name='api_invoice_price_preview'),
     path('admin/invoices/price-preview-by-model/<int:product_model_id>/', api_invoice_views.invoice_price_preview_by_model_view, name='api_invoice_price_preview_by_model'),
     path('admin/invoices/customer-lookup/', api_invoice_views.invoice_customer_lookup_view, name='api_invoice_customer_lookup'),
+    path('admin/invoices/business-lookup/', api_invoice_views.invoice_business_lookup_view, name='api_invoice_business_lookup'),
 
     # --- FBR Configuration (shared with the desktop app's Settings screen) ---
     path('admin/fbr-config/', api_fbr_config_views.fbr_config_list_view, name='api_fbr_config_list'),

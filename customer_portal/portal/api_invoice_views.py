@@ -162,7 +162,45 @@ def invoice_customer_lookup_view(request):
             'address': customer.address,
             'ntn': customer.ntn,
             'type': customer.type,
+            'business_name': customer.business_name or '',
         }
+    })
+
+
+@api_view(['GET'])
+@permission_classes([HasPortalPermission('create_invoices')])
+def invoice_business_lookup_view(request):
+    """Dealers whose business name matches what is being typed, so the
+    invoice form can offer them in a dropdown and fill the buyer fields."""
+    query = (request.query_params.get('q') or '').strip()
+    if len(query) < 1:
+        return Response({'results': []})
+
+    dealers = (
+        Customer.objects.filter(
+            type=Customer.DEALER,
+            is_deleted=False,
+            business_name__icontains=query,
+        )
+        .exclude(business_name__isnull=True)
+        .exclude(business_name='')
+        .order_by('business_name')[:10]
+    )
+    return Response({
+        'results': [
+            {
+                'id': dealer.id,
+                'business_name': dealer.business_name,
+                'name': dealer.name or '',
+                'father_name': dealer.father_name or '',
+                'cnic': dealer.cnic or '',
+                'phone': dealer.phone or '',
+                'address': dealer.address or '',
+                'ntn': dealer.ntn or '',
+                'type': dealer.type,
+            }
+            for dealer in dealers
+        ]
     })
 
 
