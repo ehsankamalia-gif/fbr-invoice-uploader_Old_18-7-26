@@ -19,6 +19,7 @@ import hashlib
 import hmac
 import json
 import logging
+from decimal import Decimal, ROUND_HALF_UP
 
 import requests
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
@@ -26,6 +27,18 @@ from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_ex
 from .models import FBRConfiguration
 
 logger = logging.getLogger(__name__)
+
+_CENT = Decimal('0.01')
+
+
+def _money(value) -> Decimal:
+    if value is None or value == '':
+        return Decimal('0.00')
+    return Decimal(str(value)).quantize(_CENT, rounding=ROUND_HALF_UP)
+
+
+def _money_float(value) -> float:
+    return float(_money(value))
 
 
 def get_active_fbr_settings() -> dict:
@@ -169,19 +182,52 @@ class FBRClient:
                 raise ValueError(f"Item {i} Invalid InvoiceType: {item.get('InvoiceType')}. Must be 1,2,3,11,12.")
 
     def _validate_pct_code(self, pct_code: str) -> str:
-        if not pct_code:
-            return '11001010'
+        if pct_code is None or not str(pct_code).strip():
+            raise ValueError('PCT code is required and must be exactly 8 digits.')
+
         clean_code = str(pct_code).replace('-', '').replace(' ', '').replace('.', '').strip()
         if not clean_code.isdigit() or len(clean_code) != 8:
-            logger.warning(f'Invalid PCT Code: {pct_code!r}. Using default.')
-            return '11001010'
+            raise ValueError(
+                f"Invalid PCT code '{pct_code}'. FBR requires exactly 8 digits "
+                '(for example 8711.2010).'
+            )
         return clean_code
+
+    def _digits_only(self, value: str) -> str:
+        return ''.join(ch for ch in str(value) if ch.isdigit())
+
+    def _normalize_buyer_cnic(self, raw):
+        if raw is None or not str(raw).strip():
+            return None
+        digits = self._digits_only(raw)
+        if len(digits) != 13:
+            raise ValueError(
+                f'Buyer CNIC must be exactly 13 digits (got {len(digits)}). '
+                'Dashes are allowed, but the number cannot be shortened or padded.'
+            )
+        return digits
+
+    def _normalize_buyer_ntn(self, raw):
+        if raw is None or not str(raw).strip() or set(str(raw).strip()) <= {'-'}:
+            return None
+        digits = self._digits_only(raw)
+        if len(digits) == 7:
+            return digits
+        if len(digits) == 8:
+            return f'{digits[:7]}-{digits[7]}'
+        raise ValueError(
+            f'Buyer NTN must be 7 digits, or 8 digits with the check digit '
+            f"(for example 1234567-8). Got '{raw}'."
+        )
 
     def _transform_to_fbr_format(self, data: dict, settings: dict) -> dict:
         invoice_type_map = {
-            'Standard': 1, 'New': 1,
-            'Debit Note': 2, 'Debit': 2,
-            'Credit Note': 3, 'Credit': 3,
+            'Standard': 1,
+            'New': 1,
+            'Debit Note': 2,
+            'Debit': 2,
+            'Credit Note': 3,
+            'Credit': 3,
             '3rd Schedule New': 11,
             '3rd Schedule Credit': 12,
         }
@@ -189,16 +235,36 @@ class FBRClient:
         default_invoice_type_int = invoice_type_map.get(setting_invoice_type, 1)
 
         total_header_discount = 0.0
+        total_further = 0.0
         items = []
         for item in data.get('items', []):
-            raw_pct = item.get('pct_code') or settings.get('pct_code')
+            raw_pct = item.get('pct_code')
+            if not raw_pct and settings.get('pct_code'):
+                raw_pct = settings.get('pct_code')
+
             pct_code = self._validate_pct_code(raw_pct)
 
-            discount = float(item.get('discount', settings.get('discount', 0.0)) or 0.0)
-            total_header_discount += discount
+            discount = _money_float(item.get('discount') or 0.0)
+            total_header_discount = _money_float(_money(total_header_discount) + _money(discount))
 
             item_invoice_type_str = item.get('invoice_type') or setting_invoice_type
             item_invoice_type_int = invoice_type_map.get(item_invoice_type_str, default_invoice_type_int)
+
+            item_ref_usin = item.get('ref_usin') or None
+
+            sale_value = _money_float(item.get('sale_value', 0.0))
+            tax_charged = _money_float(item.get('tax_charged', 0.0))
+            ft = _money_float(item.get('further_tax', 0.0))
+            total_further = _money_float(_money(total_further) + _money(ft))
+            fbr_sale_value = _money_float(_money(sale_value) + _money(ft))
+            fbr_line = _money_float(_money(fbr_sale_value) + _money(tax_charged) - _money(discount))
+            line_stored = _money_float(item.get('total_amount', 0.0))
+            if abs(fbr_line - line_stored) > 0.01:
+                raise ValueError(
+                    f"Item '{item.get('item_name') or item.get('item_code')}' total {line_stored:.2f} "
+                    f'does not equal sale {sale_value:.2f} + tax {tax_charged:.2f} + further tax {ft:.2f} '
+                    f'- discount {discount:.2f} ({fbr_line:.2f}).'
+                )
 
             items.append({
                 'ItemCode': str(item.get('item_code')),
@@ -206,33 +272,51 @@ class FBRClient:
                 'Quantity': round(float(item.get('quantity', 0.0)), 2),
                 'PCTCode': pct_code,
                 'TaxRate': round(float(item.get('tax_rate', 0.0)), 2),
-                'SaleValue': round(float(item.get('sale_value', 0.0)), 2),
-                'TotalAmount': round(float(item.get('total_amount', 0.0)), 2),
-                'TaxCharged': round(float(item.get('tax_charged', 0.0)), 2),
-                'Discount': round(discount, 2),
-                # Per FBR's official schema there is exactly one further-tax
-                # field ("FurtherTax") - kept at 0 per standing instruction
-                # not to report a further/additional tax amount (matches
-                # the desktop app's fbr_client.py).
-                'FurtherTax': 0.0,
+                'SaleValue': fbr_sale_value,
+                'TotalAmount': fbr_line,
+                'TaxCharged': tax_charged,
+                'Discount': discount,
                 'InvoiceType': item_invoice_type_int,
-                'RefUSIN': item.get('ref_usin') or None,
+                'RefUSIN': item_ref_usin,
             })
 
         payment_mode_map = {
-            'Cash': 1, 'Card': 2, 'Gift Voucher': 3, 'Loyalty Card': 4,
-            'Mixed': 5, 'Cheque': 6, 'Pay Order': 6, 'Online': 5,
+            'Cash': 1,
+            'Card': 2,
+            'Gift Voucher': 3,
+            'Loyalty Card': 4,
+            'Mixed': 5,
+            'Cheque': 6,
+            'Pay Order': 6,
+            'Online': 5,
         }
-        mode_val = data.get('payment_mode', '1')
-        if isinstance(mode_val, int):
-            mode_int = mode_val
-        elif isinstance(mode_val, str) and mode_val.isdigit():
-            mode_int = int(mode_val)
-        else:
-            mode_int = payment_mode_map.get(mode_val, 1)
 
+        mode_str = data.get('payment_mode', '1')
+        if isinstance(mode_str, int):
+            mode_int = mode_str
+        elif isinstance(mode_str, str) and mode_str.isdigit():
+            mode_int = int(mode_str)
+        else:
+            mode_int = payment_mode_map.get(mode_str, 1)
+
+        dt_str = None
         dt_obj = data.get('datetime')
-        dt_str = dt_obj.strftime('%Y-%m-%d %H:%M:%S') if dt_obj else None
+        if dt_obj:
+            try:
+                import datetime as dt_mod
+                try:
+                    from zoneinfo import ZoneInfo
+                    PKT = ZoneInfo('Asia/Karachi')
+                except Exception:
+                    PKT = dt_mod.timezone(dt_mod.timedelta(hours=5))
+
+                if getattr(dt_obj, 'tzinfo', None) is None:
+                    dt_str = dt_obj.strftime('%Y-%m-%d %H:%M:%S')
+                else:
+                    dt_pkt = dt_obj.astimezone(PKT)
+                    dt_str = dt_pkt.strftime('%Y-%m-%d %H:%M:%S')
+            except Exception:
+                dt_str = dt_obj.strftime('%Y-%m-%d %H:%M:%S')
 
         pos_id = settings.get('pos_id', '')
         try:
@@ -242,34 +326,49 @@ class FBRClient:
 
         usin_value = data.get('invoice_number') or settings.get('usin', '') or ''
 
-        buyer_cnic = data.get('buyer_cnic')
-        if buyer_cnic:
-            buyer_cnic = str(buyer_cnic).replace('-', '').strip()[:13]
-        else:
-            buyer_cnic = None
+        buyer_cnic = self._normalize_buyer_cnic(data.get('buyer_cnic'))
+        buyer_ntn = self._normalize_buyer_ntn(data.get('buyer_ntn'))
+        if not buyer_cnic and not buyer_ntn:
+            raise ValueError(
+                f"Invoice {data.get('invoice_number') or ''} needs a buyer CNIC or NTN before it can be sent to FBR."
+            )
 
-        buyer_ntn = data.get('buyer_ntn')
-        if buyer_ntn:
-            buyer_ntn = str(buyer_ntn).strip()[:9]
-        else:
-            buyer_ntn = None
+        ref_usin_header = data.get('ref_usin') or None
 
-        actual_further_tax = round(float(data.get('total_further_tax', 0.0) or 0.0), 2)
-        total_sale = round(float(data.get('total_sale_value', 0.0)), 2)
-        total_tax = round(float(data.get('total_tax_charged', 0.0)), 2)
-        total_discount = round(float(total_header_discount), 2)
-        computed_total = round(total_sale + total_tax + actual_further_tax - total_discount, 2)
-        stored_total = round(float(data.get('total_amount', 0.0)), 2)
-        final_total = stored_total if (stored_total > 0 and abs(computed_total - stored_total) > 0.01) else computed_total
+        header_discount = _money_float(data.get('discount') or 0.0)
+        if total_header_discount <= 0 and header_discount > 0:
+            total_header_discount = header_discount
+
+        reported_further_tax = _money_float(total_further)
+        header_further = _money_float(data.get('total_further_tax') or 0.0)
+        if abs(header_further - reported_further_tax) > 0.01:
+            raise ValueError(
+                f'Invoice further tax {header_further:.2f} does not match the sum of '
+                f'item further tax {reported_further_tax:.2f}.'
+            )
+
+        total_sale = _money_float(data.get('total_sale_value', 0.0))
+        total_tax = _money_float(data.get('total_tax_charged', 0.0))
+        total_discount = _money_float(total_header_discount)
+        fbr_sale_total = _money_float(_money(total_sale) + _money(reported_further_tax))
+        local_total = _money_float(_money(fbr_sale_total) + _money(total_tax) - _money(total_discount))
+        stored_total = _money_float(data.get('total_amount', 0.0))
+        if stored_total > 0 and abs(local_total - stored_total) > 0.01:
+            raise ValueError(
+                f'Invoice total {stored_total:.2f} does not equal sale {total_sale:.2f} + '
+                f'tax {total_tax:.2f} + further tax {reported_further_tax:.2f} - '
+                f'discount {total_discount:.2f} ({local_total:.2f}).'
+            )
+        total_sale = fbr_sale_total
+        final_total = local_total
+
+        header_invoice_type_int = items[0]['InvoiceType'] if items else default_invoice_type_int
 
         return {
-            # Per FBR's official spec, InvoiceNumber's status is "Blank" -
-            # FBR fills it in with the assigned fiscal invoice number in its
-            # response. USIN (below) is our own reference number.
             'InvoiceNumber': '',
             'POSID': pos_id,
             'USIN': usin_value,
-            'RefUSIN': data.get('ref_usin') or None,
+            'RefUSIN': ref_usin_header,
             'DateTime': dt_str,
             'BuyerNTN': buyer_ntn,
             'BuyerCNIC': buyer_cnic,
@@ -279,10 +378,9 @@ class FBRClient:
             'TotalTaxCharged': total_tax,
             'TotalQuantity': round(float(data.get('total_quantity', 0.0)), 2),
             'Discount': total_discount,
-            'FurtherTax': 0.0,
             'TotalBillAmount': final_total,
             'PaymentMode': mode_int,
-            'InvoiceType': default_invoice_type_int,
+            'InvoiceType': header_invoice_type_int,
             'Items': items,
         }
 

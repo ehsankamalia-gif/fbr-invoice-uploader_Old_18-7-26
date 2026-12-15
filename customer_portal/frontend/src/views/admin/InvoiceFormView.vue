@@ -31,6 +31,8 @@ const form = reactive({
   buyer_ntn: '',
   buyer_type: 'INDIVIDUAL',
   payment_mode: 'Cash',
+  invoice_type: '11 - 3rd Schedule New',
+  ref_usin: '',
   quantity: 1,
   sale_value: '',
   tax_rate: '',
@@ -38,6 +40,27 @@ const form = reactive({
   further_tax: '',
   discount: 0,
 });
+
+const INVOICE_TYPE_OPTIONS = [
+  { value: '1 - New (Standard)', label: '1 - New (Standard)' },
+  { value: '2 - Debit Note', label: '2 - Debit Note' },
+  { value: '3 - Credit Note', label: '3 - Credit Note' },
+  { value: '11 - 3rd Schedule New', label: '11 - 3rd Schedule New' },
+  { value: '12 - 3rd Schedule Credit', label: '12 - 3rd Schedule Credit' },
+];
+
+const fbrAdvancedOpen = ref(false);
+
+function refUsinRequired(invoiceType) {
+  const label = (invoiceType || '').toLowerCase();
+  return label.includes('debit') || label.includes('credit');
+}
+
+function onInvoiceTypeChanged() {
+  if (refUsinRequired(form.invoice_type)) {
+    fbrAdvancedOpen.value = true;
+  }
+}
 
 // Input formatting: CNIC as 33302-0085847-5 (exactly 13 digits), phone as
 // plain digits (exactly 11), name/father name restricted to letters and
@@ -148,6 +171,9 @@ function firstValidationError() {
   if (form.buyer_phone.length !== 11) return { field: 'buyer_phone', message: 'Phone number must be exactly 11 digits.' };
   if (!form.buyer_address.trim()) return { field: 'buyer_address', message: 'Address is required.' };
   if (!(Number(form.sale_value) > 0)) return { field: 'sale_value', message: 'Sale value must be greater than zero.' };
+  if (refUsinRequired(form.invoice_type) && !form.ref_usin.trim()) {
+    return { field: 'ref_usin', message: 'Reference USIN is required for a debit or credit note.' };
+  }
   return null;
 }
 
@@ -197,6 +223,9 @@ async function submit() {
   const firstError = firstValidationError();
   if (firstError) {
     errors.value = { [firstError.field]: [firstError.message] };
+    if (firstError.field === 'ref_usin' || firstError.field === 'invoice_type') {
+      fbrAdvancedOpen.value = true;
+    }
     return;
   }
 
@@ -234,6 +263,9 @@ function startNewInvoice() {
   form.buyer_ntn = '';
   form.buyer_type = 'INDIVIDUAL';
   form.payment_mode = 'Cash';
+  form.invoice_type = '11 - 3rd Schedule New';
+  form.ref_usin = '';
+  fbrAdvancedOpen.value = false;
   form.quantity = 1;
   form.sale_value = '';
   form.tax_charged = '';
@@ -386,6 +418,34 @@ function startNewInvoice() {
             :options="colorOptions"
             :error="errors.color?.[0]"
           />
+        </div>
+
+        <div class="fbr-advanced mb-8">
+          <button
+            type="button"
+            class="fbr-advanced-toggle"
+            :aria-expanded="fbrAdvancedOpen"
+            @click="fbrAdvancedOpen = !fbrAdvancedOpen"
+          >
+            {{ fbrAdvancedOpen ? '▼' : '▶' }}  ADVANCED FBR FIELDS (OPTIONAL)
+          </button>
+          <div v-show="fbrAdvancedOpen" class="fbr-advanced-body">
+            <div>
+              <label>Invoice Type</label>
+              <select v-model="form.invoice_type" @change="onInvoiceTypeChanged">
+                <option v-for="opt in INVOICE_TYPE_OPTIONS" :key="opt.value" :value="opt.value">
+                  {{ opt.label }}
+                </option>
+              </select>
+            </div>
+            <FormField
+              label="Reference USIN (RefUSIN)"
+              :required="refUsinRequired(form.invoice_type)"
+              placeholder="Required for Debit/Credit notes. Leave blank for New invoices."
+              v-model="form.ref_usin"
+              :error="errors.ref_usin?.[0]"
+            />
+          </div>
         </div>
 
         <h3 class="section-title"><i class="fas fa-coins"></i>Pricing</h3>
@@ -631,4 +691,37 @@ function startNewInvoice() {
 .btn-submit:focus-visible,
 .btn-cancel:focus-visible { outline: none; box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.25); }
 .btn-submit:disabled { opacity: 0.55; box-shadow: none; }
+
+.fbr-advanced {
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid #c4b5fd;
+}
+.fbr-advanced-toggle {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.85rem 1.15rem;
+  border: none;
+  cursor: pointer;
+  text-align: left;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #ffffff;
+  background: linear-gradient(135deg, #6d28d9 0%, #5b21b6 100%);
+}
+.fbr-advanced-toggle:hover { filter: brightness(1.05); }
+.fbr-advanced-body {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1.25rem;
+  padding: 1.25rem 1.15rem 1.35rem;
+  background: #faf5ff;
+  border-top: 1px solid #ddd6fe;
+}
+@media (min-width: 640px) {
+  .fbr-advanced-body { grid-template-columns: 1fr 1fr; }
+}
 </style>

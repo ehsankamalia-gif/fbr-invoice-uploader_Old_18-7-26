@@ -13,6 +13,15 @@ sys.path.append(str(BASE_DIR.parent))
 load_dotenv(os.path.join(BASE_DIR, '.env'))
 load_dotenv(os.path.join(BASE_DIR.parent, '.env'))
 
+# Django's MySQL backend looks for mysqlclient (MySQLdb). On Windows that
+# native package often cannot be installed, so PyMySQL stands in for it.
+try:
+    import pymysql
+
+    pymysql.install_as_MySQLdb()
+except ImportError:
+    pass
+
 
 def _django_secret_key() -> str:
     """Use DJANGO_SECRET_KEY when it is set. Otherwise keep a random key in
@@ -69,7 +78,7 @@ REST_FRAMEWORK = {
 
 # Bumped on each frontend build; used as a cache-busting query param on the
 # SPA's built assets (see templates/spa/shell.html).
-SPA_BUILD_VERSION = '23'
+SPA_BUILD_VERSION = '24'
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',

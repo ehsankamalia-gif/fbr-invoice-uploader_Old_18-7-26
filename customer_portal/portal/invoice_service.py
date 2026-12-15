@@ -126,6 +126,29 @@ def get_price_for_motorcycle(motorcycle: Motorcycle):
     return get_price_for_model_color(motorcycle.product_model_id, motorcycle.color)
 
 
+def _map_invoice_type_label(raw: str) -> str:
+    """Same mapping as the desktop invoice form (app/qt_ui/main_window.py)."""
+    invoice_type_label = (raw or '').strip()
+    if ' - ' in invoice_type_label:
+        invoice_type_label = invoice_type_label.split(' - ', 1)[1].strip()
+    if 'New' in invoice_type_label and '3rd' not in invoice_type_label:
+        return 'Standard'
+    if invoice_type_label == 'Debit Note':
+        return 'Debit Note'
+    if invoice_type_label == 'Credit Note':
+        return 'Credit Note'
+    if '3rd Schedule New' in invoice_type_label:
+        return '3rd Schedule New'
+    if '3rd Schedule Credit' in invoice_type_label:
+        return '3rd Schedule Credit'
+    return invoice_type_label or '3rd Schedule New'
+
+
+def _ref_usin_required(invoice_type_label: str) -> bool:
+    label = (invoice_type_label or '').lower()
+    return 'debit' in label or 'credit' in label
+
+
 def create_invoice(data: dict) -> Invoice:
     """Creates an Invoice + single InvoiceItem for one motorcycle chassis
     and immediately attempts to upload it to FBR, exactly like the desktop
@@ -169,6 +192,15 @@ def create_invoice(data: dict) -> Invoice:
     buyer_address = (data.get('buyer_address') or '').strip()
     if not buyer_address:
         raise InvoiceValidationError('Buyer address is required.', field='buyer_address')
+
+    invoice_type_raw = (data.get('invoice_type') or '11 - 3rd Schedule New').strip()
+    invoice_type_label = _map_invoice_type_label(invoice_type_raw)
+    ref_usin = (data.get('ref_usin') or '').strip() or None
+    if _ref_usin_required(invoice_type_raw) and not ref_usin:
+        raise InvoiceValidationError(
+            'Reference USIN is required for a debit or credit note.',
+            field='ref_usin',
+        )
 
     settings = get_active_fbr_settings()
 
@@ -248,7 +280,13 @@ def create_invoice(data: dict) -> Invoice:
         sale_value = round(unit_sale_value * quantity, 2)
         tax_charged = round(unit_tax_charged * quantity, 2)
         further_tax = round(unit_further_tax * quantity, 2)
-        total_amount = sale_value + tax_charged + further_tax
+        gross = sale_value + tax_charged + further_tax
+        if discount > gross:
+            raise InvoiceValidationError(
+                'Discount cannot be greater than the sale, tax, and further tax.',
+                field='discount',
+            )
+        total_amount = round(gross - discount, 2)
 
         buyer_type = data.get('buyer_type') or Customer.INDIVIDUAL
         if buyer_type not in (Customer.INDIVIDUAL, Customer.DEALER):
@@ -337,13 +375,14 @@ def create_invoice(data: dict) -> Invoice:
         item.save()
         refresh_pk_after_insert(item)
 
-        _sync_invoice(invoice, item, settings)
+        _sync_invoice(invoice, item, settings, invoice_type_label, ref_usin)
         invoice.save()
 
     return invoice
 
 
-def _sync_invoice(invoice: Invoice, item: InvoiceItem, settings: dict) -> None:
+def _sync_invoice(invoice: Invoice, item: InvoiceItem, settings: dict,
+                  invoice_type_label: str | None = None, ref_usin: str | None = None) -> None:
     """Uploads to FBR and updates invoice.sync_status/fbr_* fields in
     place (caller is responsible for saving). Never raises - all FBR/
     network failures are captured onto the invoice itself, matching the
@@ -360,8 +399,9 @@ def _sync_invoice(invoice: Invoice, item: InvoiceItem, settings: dict) -> None:
         'total_further_tax': invoice.total_further_tax,
         'total_quantity': invoice.total_quantity,
         'total_amount': invoice.total_amount,
+        'discount': invoice.discount or 0.0,
         'payment_mode': invoice.payment_mode,
-        'ref_usin': None,
+        'ref_usin': ref_usin,
         'items': [{
             'item_code': item.item_code,
             'item_name': item.item_name,
@@ -373,8 +413,8 @@ def _sync_invoice(invoice: Invoice, item: InvoiceItem, settings: dict) -> None:
             'total_amount': item.total_amount,
             'pct_code': item.pct_code,
             'discount': item.discount,
-            'invoice_type': None,
-            'ref_usin': None,
+            'invoice_type': invoice_type_label or getattr(item, 'invoice_type', None) or settings.get('invoice_type'),
+            'ref_usin': ref_usin,
         }],
     }
 
