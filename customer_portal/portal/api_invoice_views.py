@@ -150,7 +150,7 @@ def invoice_customer_lookup_view(request):
     if not cnic:
         return Response({'customer': None})
 
-    customer = Customer.objects.filter(cnic=cnic, is_deleted=False).first()
+    customer = Customer.objects.filter(cnic=cnic).first()
     if not customer:
         return Response({'customer': None})
 

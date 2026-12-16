@@ -6,7 +6,7 @@ import SearchableSelect from '../../components/ui/SearchableSelect.vue';
 import LoadingSpinner from '../../components/ui/LoadingSpinner.vue';
 import { fmt } from '../../utils/format';
 import {
-  addressRule, amountRule, cnicRule, discountRule, formatNtnValue, machineNumberRule,
+  addressRule, amountRule, cnicRule, colorRule, discountRule, formatNtnValue, machineNumberRule,
   moneyNonNegativeRule, ntnNote, personNameRule, phoneRule, referenceUsinRule, requiredRule,
 } from '../../utils/invoiceValidation';
 
@@ -14,7 +14,12 @@ const loading = ref(true);
 const saving = ref(false);
 const errorMessage = ref(''); // generic, not tied to a specific field
 const errors = ref({}); // DRF-style { field: [message] }, shown under each input
-const result = ref(null); // the created invoice, once FBR upload has been attempted
+const receipt = ref(null); // last submitted invoice, shown above the cleared form
+const copied = ref(false);
+let copyTimer = null;
+const receiptReady = computed(() =>
+  !!(receipt.value && receipt.value.sync_status === 'SYNCED' && receipt.value.fbr_invoice_number),
+);
 
 const motorcycles = ref([]);
 const productModels = ref([]);
@@ -88,14 +93,47 @@ function formatNameValue(raw) {
 // not on every keystroke after that (mirrors the desktop app's
 // _last_cnic_autofill guard in _on_invoice_cnic_changed).
 let lastCnicLookup = null;
+// True once the current buyer fields were copied from an existing party.
+// A later unknown CNIC clears those copied values so the new buyer is entered fresh.
+let loadedFromRecord = false;
+const newCustomerCnic = ref(false);
+
+function buyerDetailsReady() {
+  // Business name and NTN are optional. The rest of the buyer section has
+  // to be valid before the cursor leaves it for the chassis field.
+  return !cnicRule(form.buyer_cnic)
+    && !personNameRule('Buyer name', form.buyer_name)
+    && !personNameRule('Father name', form.buyer_father_name)
+    && !phoneRule(form.buyer_phone)
+    && !addressRule(form.buyer_address);
+}
+
+function focusChassisIfBuyerReady() {
+  if (!buyerDetailsReady()) return;
+  nextTick(() => {
+    document.querySelector('#field-chassis_number input')?.focus();
+  });
+}
+
+function clearLoadedBuyer() {
+  form.business_name = '';
+  form.buyer_name = '';
+  form.buyer_father_name = '';
+  form.buyer_phone = '';
+  form.buyer_address = '';
+  form.buyer_ntn = '';
+  loadedFromRecord = false;
+}
 
 async function onCnicInput(val) {
+  if (receipt.value) dismissReceipt();
   const formatted = formatCnicValue(val);
   form.buyer_cnic = formatted;
 
   const digits = formatted.replace(/\D/g, '');
   if (digits.length !== 13) {
     lastCnicLookup = null;
+    newCustomerCnic.value = false;
     return;
   }
   if (formatted === lastCnicLookup) return;
@@ -104,8 +142,11 @@ async function onCnicInput(val) {
   const data = await lookupCustomerByCnic(formatted);
   // The user may have kept typing (or cleared the field) while the lookup
   // was in flight - only apply it if this is still the current CNIC.
-  if (data.customer && form.buyer_cnic === formatted) {
+  if (form.buyer_cnic !== formatted) return;
+  if (data.customer) {
     const c = data.customer;
+    newCustomerCnic.value = false;
+    loadedFromRecord = true;
     if (c.business_name) form.business_name = c.business_name;
     if (c.name) form.buyer_name = c.name;
     if (c.father_name) form.buyer_father_name = c.father_name;
@@ -113,16 +154,25 @@ async function onCnicInput(val) {
     if (c.address) form.buyer_address = c.address;
     if (c.ntn) form.buyer_ntn = formatNtnValue(c.ntn);
     if (c.type) form.buyer_type = c.type;
+    focusChassisIfBuyerReady();
+    return;
   }
+  // This CNIC is not a customer or a dealer. The buyer details the user
+  // fills in are saved as a customer.
+  newCustomerCnic.value = true;
+  form.buyer_type = 'INDIVIDUAL';
+  if (loadedFromRecord) clearLoadedBuyer();
 }
 
 const businessResults = ref([]);
 const businessOpen = ref(false);
+const businessActive = ref(-1);
 let businessSearchTimer = null;
 let businessSearchSeq = 0;
 
 function onBusinessInput(val) {
   form.business_name = val;
+  businessActive.value = -1;
   window.clearTimeout(businessSearchTimer);
   const query = (val || '').trim();
   if (!query) {
@@ -137,13 +187,42 @@ function onBusinessInput(val) {
       if (seq !== businessSearchSeq || form.business_name.trim() !== query) return;
       businessResults.value = data.results || [];
       businessOpen.value = true;
+      businessActive.value = businessResults.value.length ? 0 : -1;
     } catch (e) {
       if (seq === businessSearchSeq) {
         businessResults.value = [];
         businessOpen.value = false;
+        businessActive.value = -1;
       }
     }
   }, 200);
+}
+
+function scrollActiveBusiness() {
+  nextTick(() => {
+    document.querySelector('.business-menu button.is-active')?.scrollIntoView({ block: 'nearest' });
+  });
+}
+
+function onBusinessKeydown(event) {
+  const items = businessResults.value;
+  const open = businessOpen.value && items.length > 0;
+  if (event.key === 'ArrowDown' && open) {
+    event.preventDefault();
+    businessActive.value = businessActive.value < 0 ? 0 : (businessActive.value + 1) % items.length;
+    scrollActiveBusiness();
+  } else if (event.key === 'ArrowUp' && open) {
+    event.preventDefault();
+    businessActive.value = businessActive.value <= 0 ? items.length - 1 : businessActive.value - 1;
+    scrollActiveBusiness();
+  } else if (event.key === 'Enter' && open) {
+    event.preventDefault();
+    const index = businessActive.value >= 0 && businessActive.value < items.length ? businessActive.value : 0;
+    selectBusiness(items[index]);
+  } else if (event.key === 'Escape' && businessOpen.value) {
+    event.preventDefault();
+    businessOpen.value = false;
+  }
 }
 
 function selectBusiness(dealer) {
@@ -158,8 +237,11 @@ function selectBusiness(dealer) {
   if (dealer.address) form.buyer_address = dealer.address;
   if (dealer.ntn) form.buyer_ntn = formatNtnValue(dealer.ntn);
   form.buyer_type = dealer.type || 'DEALER';
+  newCustomerCnic.value = false;
+  loadedFromRecord = true;
   businessOpen.value = false;
   businessResults.value = [];
+  focusChassisIfBuyerReady();
 }
 
 function closeBusinessList() {
@@ -252,7 +334,7 @@ function fieldMessage(field) {
     case 'buyer_phone': return phoneRule(form.buyer_phone);
     case 'buyer_address': return addressRule(form.buyer_address);
     case 'product_model_id': return requiredRule('Model is required.', form.product_model_id);
-    case 'color': return requiredRule('Color is required.', form.color);
+    case 'color': return colorRule(form.color, colorSelectOptions.value.map((option) => option.value));
     case 'chassis_number': return machineNumberRule('Chassis number', form.chassis_number);
     case 'engine_number': return machineNumberRule('Engine number', form.engine_number);
     case 'ref_usin': return referenceUsinRule(form.invoice_type, form.ref_usin);
@@ -266,6 +348,9 @@ function fieldMessage(field) {
 
 function shownError(field) {
   const client = fieldMessage(field);
+  // A color outside the model's list cannot appear in the dropdown, so the
+  // message stays up until a listed color is chosen.
+  if (field === 'color' && client && client !== 'Color is required.') return client;
   if ((submitted.value || touched[field]) && client) return client;
   const server = serverErrors.value[field];
   if (Array.isArray(server)) return server[0] || '';
@@ -295,13 +380,7 @@ function focusField(field) {
 }
 
 onMounted(async () => {
-  const data = await getInvoiceFormOptions();
-  motorcycles.value = data.motorcycles;
-  productModels.value = data.product_models;
-  knownColors.value = data.known_colors;
-  nextInvoiceNumber.value = data.next_invoice_number;
-  fbrEnvironment.value = data.environment;
-  form.tax_rate = data.default_tax_rate;
+  await refreshFormOptions();
   loading.value = false;
 });
 
@@ -360,8 +439,18 @@ async function submit() {
   }
 
   saving.value = true;
+  let createdOk = false;
   try {
-    result.value = await createInvoice({ ...form });
+    const created = await createInvoice({ ...form });
+    receipt.value = created;
+    copied.value = false;
+    clearForm();
+    try {
+      await refreshFormOptions();
+    } catch {
+      // The invoice is already saved. A failed options refresh must not hide the receipt.
+    }
+    createdOk = true;
   } catch (e) {
     const data = e.response?.data;
     if (data && typeof data === 'object') {
@@ -381,16 +470,21 @@ async function submit() {
   } finally {
     saving.value = false;
   }
+  if (createdOk) {
+    await nextTick();
+    document.querySelector('#field-buyer_cnic input')?.focus();
+  }
 }
 
-function startNewInvoice() {
-  result.value = null;
+function clearForm() {
   errorMessage.value = '';
   errors.value = {};
   serverErrors.value = {};
   submitted.value = false;
   Object.keys(touched).forEach((key) => { delete touched[key]; });
   lastCnicLookup = null;
+  loadedFromRecord = false;
+  newCustomerCnic.value = false;
   form.chassis_number = '';
   form.engine_number = '';
   form.product_model_id = '';
@@ -398,6 +492,7 @@ function startNewInvoice() {
   form.business_name = '';
   businessResults.value = [];
   businessOpen.value = false;
+  businessActive.value = -1;
   form.buyer_cnic = '';
   form.buyer_name = '';
   form.buyer_father_name = '';
@@ -414,16 +509,40 @@ function startNewInvoice() {
   form.tax_charged = '';
   form.further_tax = '';
   form.discount = 0;
-  loading.value = true;
-  getInvoiceFormOptions().then((data) => {
-    motorcycles.value = data.motorcycles;
-    productModels.value = data.product_models;
-    knownColors.value = data.known_colors;
-    nextInvoiceNumber.value = data.next_invoice_number;
-    fbrEnvironment.value = data.environment;
-    form.tax_rate = data.default_tax_rate;
-    loading.value = false;
-  });
+}
+
+async function refreshFormOptions() {
+  const data = await getInvoiceFormOptions();
+  motorcycles.value = data.motorcycles;
+  productModels.value = data.product_models;
+  knownColors.value = data.known_colors;
+  nextInvoiceNumber.value = data.next_invoice_number;
+  fbrEnvironment.value = data.environment;
+  form.tax_rate = data.default_tax_rate;
+}
+
+function dismissReceipt() {
+  receipt.value = null;
+  copied.value = false;
+}
+
+async function copyFbrNumber() {
+  const number = receipt.value?.fbr_invoice_number;
+  if (!number) return;
+  try {
+    await navigator.clipboard.writeText(number);
+  } catch {
+    const field = document.createElement('textarea');
+    field.value = number;
+    field.setAttribute('readonly', '');
+    document.body.appendChild(field);
+    field.select();
+    document.execCommand('copy');
+    field.remove();
+  }
+  copied.value = true;
+  window.clearTimeout(copyTimer);
+  copyTimer = window.setTimeout(() => { copied.value = false; }, 2000);
 }
 </script>
 
@@ -446,37 +565,48 @@ function startNewInvoice() {
 
     <LoadingSpinner v-if="loading" />
 
-    <!-- Result panel: shown once the invoice has been created and FBR upload attempted -->
-    <div v-else-if="result" class="bg-white rounded-xl p-8 card-shadow max-w-2xl">
-      <div v-if="result.sync_status === 'SYNCED'" class="text-center">
-        <i class="fas fa-check-circle text-5xl text-green-500 mb-4"></i>
-        <h2 class="text-2xl font-bold text-gray-800 mb-2">Invoice Fiscalized</h2>
-        <p class="text-gray-600 mb-1">Invoice <strong>{{ result.invoice_number }}</strong> was uploaded to FBR successfully.</p>
-        <p class="text-sm text-gray-500 mb-4">FBR Invoice #: {{ result.fbr_invoice_number }}</p>
+    <template v-else>
+    <section
+      v-if="receipt"
+      id="invoice-receipt"
+      class="fiscal-receipt"
+      :class="receiptReady ? 'is-ready' : 'is-held'"
+      role="status"
+      aria-live="polite"
+    >
+      <div class="fiscal-main">
+        <p class="fiscal-kicker">
+          <i class="fas" :class="receiptReady ? 'fa-check-circle' : 'fa-clock'"></i>
+          {{ receiptReady ? 'Uploaded to FBR' : (receipt.sync_status === 'FAILED' ? 'Saved locally. FBR rejected this invoice.' : 'Saved locally. FBR has not confirmed it yet.') }}
+        </p>
+        <template v-if="receiptReady">
+          <p class="fiscal-label">FBR Invoice Number</p>
+          <p class="fiscal-number">{{ receipt.fbr_invoice_number }}</p>
+          <button type="button" class="fiscal-copy" @click="copyFbrNumber">
+            <i class="fas" :class="copied ? 'fa-check' : 'fa-copy'"></i>
+            {{ copied ? 'Copied' : 'Copy number' }}
+          </button>
+        </template>
+        <p v-if="!receiptReady && receipt.fbr_response_message" class="fiscal-held-message">{{ receipt.fbr_response_message }}</p>
+        <p class="fiscal-meta">
+          <span>Invoice {{ receipt.invoice_number }}</span>
+          <span v-if="receipt.customer_name">{{ receipt.customer_name }}</span>
+          <span>Rs. {{ fmt(receipt.total_amount) }}</span>
+        </p>
+      </div>
+      <div v-if="receiptReady && receipt.qr_code_base64" class="fiscal-qr">
         <img
-          v-if="result.qr_code_base64"
-          :src="`data:image/png;base64,${result.qr_code_base64}`"
-          alt="FBR verification QR code"
-          class="mx-auto w-40 h-40 border border-gray-200 rounded-lg p-2"
+          :src="`data:image/png;base64,${receipt.qr_code_base64}`"
+          :alt="`QR code for FBR invoice ${receipt.fbr_invoice_number}`"
         />
+        <span>Scan to verify</span>
       </div>
-      <div v-else class="text-center">
-        <i class="fas fa-exclamation-triangle text-5xl text-yellow-500 mb-4"></i>
-        <h2 class="text-2xl font-bold text-gray-800 mb-2">Saved Locally - FBR Upload {{ result.sync_status === 'PENDING' ? 'Pending' : 'Failed' }}</h2>
-        <p class="text-gray-600 mb-1">Invoice <strong>{{ result.invoice_number }}</strong> was saved, but did not fiscalize with FBR.</p>
-        <p class="text-sm text-gray-500">{{ result.fbr_response_message }}</p>
-      </div>
-      <div class="mt-8 pt-6 border-t border-gray-100 flex justify-center gap-4">
-        <router-link :to="{ name: 'admin-invoices' }" class="px-6 py-3 bg-gray-200 text-gray-700 font-semibold rounded-lg hover:bg-gray-300 transition">
-          View Invoices
-        </router-link>
-        <button @click="startNewInvoice" class="px-6 py-3 bg-gradient-to-r from-blue-500 to-blue-600 text-white font-semibold rounded-lg hover:shadow-lg transition-all">
-          Create Another
-        </button>
-      </div>
-    </div>
+      <button type="button" class="fiscal-dismiss" @click="dismissReceipt" aria-label="Dismiss this invoice result">
+        <i class="fas fa-times"></i>
+      </button>
+    </section>
 
-    <div v-else class="invoice-card bg-white rounded-xl p-8 card-shadow max-w-4xl">
+    <div class="invoice-card bg-white rounded-xl p-8 card-shadow max-w-4xl">
       <p class="invoice-meta mb-6"><i class="fas fa-hashtag"></i>Next invoice number: <strong>{{ nextInvoiceNumber }}</strong></p>
 
       <p v-if="errorMessage" class="mb-6 p-4 bg-red-50 text-red-700 rounded-lg text-sm">{{ errorMessage }}</p>
@@ -507,14 +637,19 @@ function startNewInvoice() {
               placeholder="Type a business name..."
               autocomplete="off"
               @input="onBusinessInput($event.target.value)"
+              @keydown="onBusinessKeydown"
               @focus="form.business_name.trim() && businessResults.length && (businessOpen = true)"
               @blur="closeBusinessList"
             />
-            <div v-if="businessOpen" class="business-menu">
+            <div v-if="businessOpen" class="business-menu" role="listbox">
               <button
-                v-for="dealer in businessResults"
+                v-for="(dealer, index) in businessResults"
                 :key="dealer.id"
                 type="button"
+                role="option"
+                :class="{ 'is-active': index === businessActive }"
+                :aria-selected="index === businessActive"
+                @mouseenter="businessActive = index"
                 @mousedown.prevent="selectBusiness(dealer)"
               >
                 <span class="business-title">{{ dealer.business_name }}</span>
@@ -564,9 +699,15 @@ function startNewInvoice() {
               :error="shownError('buyer_address')"
             />
           </div>
+          <div v-if="newCustomerCnic">
+            <label>Buyer Type</label>
+            <input value="Customer" readonly />
+            <p class="new-customer-note">This CNIC is not on file. The buyer details will be saved as a customer.</p>
+          </div>
           <FormField
+            v-else
             label="Buyer Type" type="select" v-model="form.buyer_type"
-            :options="[{ value: 'INDIVIDUAL', label: 'Individual' }, { value: 'DEALER', label: 'Dealer' }]"
+            :options="[{ value: 'INDIVIDUAL', label: 'Customer' }, { value: 'DEALER', label: 'Dealer' }]"
           />
         </div>
 
@@ -707,6 +848,7 @@ function startNewInvoice() {
         </div>
       </form>
     </div>
+    </template>
   </div>
 </template>
 
@@ -722,6 +864,127 @@ function startNewInvoice() {
   border: 1px solid #e5e7eb;
   border-radius: 16px;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -12px rgba(15, 23, 42, 0.12);
+}
+
+.fiscal-receipt {
+  scroll-margin-top: 5.5rem;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  max-width: 56rem;
+  margin-bottom: 1.25rem;
+  padding: 1.25rem 3rem 1.25rem 1.35rem;
+  background: #ffffff;
+  border: 1px solid #bbf7d0;
+  border-left: 5px solid #15803d;
+  border-radius: 16px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 12px 28px -18px rgba(21, 128, 61, 0.55);
+}
+.fiscal-receipt.is-held {
+  border-color: #fde68a;
+  border-left-color: #d97706;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 12px 28px -18px rgba(217, 119, 6, 0.45);
+}
+.fiscal-main { flex: 1; min-width: 0; }
+.fiscal-kicker {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0 0 0.7rem;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #166534;
+}
+.fiscal-receipt.is-held .fiscal-kicker { color: #92400e; }
+.fiscal-label {
+  margin: 0;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #64748b;
+}
+.fiscal-number {
+  margin: 0.15rem 0 0.65rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 1.65rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  line-height: 1.15;
+  color: #0f172a;
+  word-break: break-all;
+}
+.fiscal-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.35rem 0.75rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #166534;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.fiscal-copy:hover { background: #dcfce7; }
+.fiscal-held-message {
+  margin: 0 0 0.75rem;
+  font-size: 0.92rem;
+  line-height: 1.45;
+  color: #78350f;
+}
+.fiscal-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.9rem;
+  margin: 0.85rem 0 0;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #475569;
+}
+.fiscal-meta span + span { padding-left: 0.9rem; border-left: 1px solid #e2e8f0; }
+.fiscal-qr {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  flex-shrink: 0;
+}
+.fiscal-qr img {
+  width: 132px;
+  height: 132px;
+  padding: 6px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+}
+.fiscal-qr span {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #64748b;
+}
+.fiscal-dismiss {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+  width: 32px;
+  height: 32px;
+  color: #64748b;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.fiscal-dismiss:hover { color: #0f172a; background: #f1f5f9; }
+@media (max-width: 640px) {
+  .fiscal-receipt { flex-direction: column; align-items: flex-start; padding-right: 2.75rem; }
+  .fiscal-number { font-size: 1.25rem; }
 }
 
 .invoice-meta {
@@ -765,6 +1028,7 @@ function startNewInvoice() {
 }
 .validation-body button:hover { background: #fff5f4; }
 .ntn-note { margin-top: 0.35rem; font-size: 0.78rem; font-weight: 600; color: #9a6700; }
+.new-customer-note { margin-top: 0.35rem; font-size: 0.78rem; font-weight: 600; color: #1d4ed8; }
 
 .business-lookup { position: relative; }
 .business-menu {
@@ -792,6 +1056,7 @@ function startNewInvoice() {
   border-bottom: 1px solid #f1f5f9;
   cursor: pointer;
 }
+.business-menu button.is-active,
 .business-menu button:hover { background: #eff6ff; }
 .business-title { font-size: 0.9rem; font-weight: 700; color: #0f172a; }
 .business-meta { font-size: 0.75rem; color: #64748b; }

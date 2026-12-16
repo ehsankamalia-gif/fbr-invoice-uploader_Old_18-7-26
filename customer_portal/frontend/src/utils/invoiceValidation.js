@@ -48,6 +48,14 @@ export function requiredRule(message, text) {
   return String(text || '').trim() ? '' : message;
 }
 
+export function colorRule(value, allowed) {
+  const text = String(value || '').trim();
+  if (!text) return 'Color is required.';
+  const options = (allowed || []).map((color) => String(color || '').trim().toUpperCase()).filter(Boolean);
+  if (options.length && !options.includes(text.toUpperCase())) return 'Select a color for this model.';
+  return '';
+}
+
 export function machineNumberRule(label, text) {
   const value = String(text || '').trim();
   if (!value) return `${label} is required.`;

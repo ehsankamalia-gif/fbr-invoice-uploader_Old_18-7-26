@@ -103,6 +103,29 @@ def generate_next_invoice_number(usin: str) -> str:
     return f'{usin}-{next_seq:04d}'
 
 
+def _colors_for_model(product_model_id) -> list[str]:
+    """Uppercase colors configured on the model's active prices."""
+    colors = []
+    if not product_model_id:
+        return colors
+    for price in Price.objects.filter(product_model_id=product_model_id, expiration_date__isnull=True):
+        raw = ''
+        if isinstance(price.optional_features, dict):
+            raw = price.optional_features.get('colors') or price.optional_features.get('color') or ''
+        for part in str(raw).split(','):
+            value = part.strip().upper()
+            if value and value not in colors:
+                colors.append(value)
+    return colors
+
+
+def _require_listed_color(product_model_id, color: str) -> None:
+    """A model that lists colors only accepts one of those colors."""
+    allowed = _colors_for_model(product_model_id)
+    if allowed and (color or '').strip().upper() not in allowed:
+        raise InvoiceValidationError('Select a color for this model.', field='color')
+
+
 def get_price_for_model_color(product_model_id: int, color: str):
     """Mirrors app/services/price_service.py's get_price_by_model_and_color:
     the active (expiration_date NULL) price row for the model, preferring
@@ -266,6 +289,7 @@ def create_invoice(data: dict) -> Invoice:
             if already_fiscalized:
                 raise InvoiceValidationError(f'Chassis {chassis_number} is already fiscalized with FBR.', field='chassis_number')
 
+            _require_listed_color(motorcycle.product_model_id, (data.get('color') or '').strip())
             price = get_price_for_motorcycle(motorcycle)
         else:
             # Chassis not in inventory - mirrors the desktop app's
@@ -285,6 +309,7 @@ def create_invoice(data: dict) -> Invoice:
             product_model = ProductModel.objects.filter(id=product_model_id).first()
             if not product_model:
                 raise InvoiceValidationError('Selected model was not found.', field='product_model_id')
+            _require_listed_color(product_model.id, color)
 
             engine_number = engine_number_raw
 
@@ -361,6 +386,8 @@ def create_invoice(data: dict) -> Invoice:
             customer.is_deleted = False
             customer.save()
         else:
+            # A CNIC that is not already a customer or a dealer is always
+            # stored as a customer. Dealer is only kept for an existing party.
             customer = Customer(
                 cnic=buyer_cnic,
                 name=buyer_name.upper(),
@@ -368,7 +395,7 @@ def create_invoice(data: dict) -> Invoice:
                 ntn=buyer_ntn.upper(),
                 phone=buyer_phone,
                 address=buyer_address.upper(),
-                type=buyer_type,
+                type=Customer.INDIVIDUAL,
                 is_deleted=False,
                 created_at=_pk_now_literal(),
             )
