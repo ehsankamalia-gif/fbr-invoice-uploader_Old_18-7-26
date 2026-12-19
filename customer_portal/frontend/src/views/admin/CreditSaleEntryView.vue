@@ -1,6 +1,6 @@
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue';
-import { searchCreditBuyers, searchCreditChassis, createCreditSale } from '../../api/creditSale';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import { searchCreditBuyers, getCreditChassisStock, createCreditSale } from '../../api/creditSale';
 import { formatMoney } from '../../utils/format';
 
 const ADVANCE_MODES = ['Cash', 'Bank Transfer', 'Credit Card', 'Cheque', 'Online/Other'];
@@ -15,7 +15,7 @@ function todayIso() {
 function blankItem() {
   return {
     chassis_number: '', model: '', color: '', cash_price: '0.00', credit_price: '0.00',
-    description: '', engine_no: '', suggestions: [], open: false,
+    description: '', engine_no: '', filterQuery: '', open: false,
   };
 }
 
@@ -34,12 +34,17 @@ const form = reactive({
 
 const buyerSuggestions = ref([]);
 const buyerOpen = ref(false);
+const stockChassis = ref([]);
+const stockLoading = ref(false);
+const stockError = ref('');
 const saving = ref(false);
 const message = ref('');
 const error = ref('');
+const chassisMenu = ref({ open: false, top: 0, left: 0, width: 320, item: null });
+const chassisHighlight = ref(-1);
+const chassisListEl = ref(null);
+const chassisInputEls = new WeakMap();
 let buyerTimer = null;
-const chassisTimers = new Map();
-
 function parseDuration(raw) {
   const text = (raw || '').trim();
   if (!text) return { months: 0, days: 0, error: '' };
@@ -132,36 +137,167 @@ function selectBuyer(buyer) {
   }
 }
 
+async function loadStockChassis() {
+  stockLoading.value = true;
+  stockError.value = '';
+  try {
+    const data = await getCreditChassisStock();
+    stockChassis.value = data.chassis || [];
+  } catch (e) {
+    stockChassis.value = [];
+    stockError.value = e.response?.data?.detail || 'Could not load in-stock chassis.';
+  } finally {
+    stockLoading.value = false;
+  }
+}
+
+/** In-stock chassis still free for this row (hides ones already picked on other rows). */
+function chassisOptionsFor(item) {
+  if (!item) return [];
+  const taken = new Set(
+    form.items
+      .filter((row) => row !== item && (row.chassis_number || '').trim())
+      .map((row) => row.chassis_number.trim().toUpperCase()),
+  );
+  const q = (item.filterQuery || '').trim().toUpperCase();
+  return stockChassis.value.filter((hit) => {
+    const chassis = (hit.chassis || '').toUpperCase();
+    if (taken.has(chassis)) return false;
+    if (!q) return true;
+    return chassis.includes(q);
+  }).slice(0, 50);
+}
+
+const openChassisOptions = computed(() => chassisOptionsFor(chassisMenu.value.item));
+
+function setChassisInputEl(item, el) {
+  if (el) chassisInputEls.set(item, el);
+  else chassisInputEls.delete(item);
+}
+
+function positionChassisMenu(item) {
+  const el = chassisInputEls.get(item);
+  if (!el) return;
+  const rect = el.getBoundingClientRect();
+  const width = Math.max(rect.width, 320);
+  let left = rect.left;
+  if (left + width > window.innerWidth - 8) {
+    left = Math.max(8, window.innerWidth - width - 8);
+  }
+  chassisMenu.value = {
+    open: true,
+    top: rect.bottom + 4,
+    left,
+    width,
+    item,
+  };
+}
+
+function openChassisMenu(item, { clearFilter = false } = {}) {
+  form.items.forEach((row) => {
+    if (row !== item) row.open = false;
+  });
+  if (clearFilter) item.filterQuery = '';
+  item.open = true;
+  chassisHighlight.value = 0;
+  nextTick(() => {
+    positionChassisMenu(item);
+    scrollChassisHighlightIntoView();
+  });
+}
+
+function closeChassisMenu() {
+  const item = chassisMenu.value.item;
+  chassisMenu.value = { open: false, top: 0, left: 0, width: 320, item: null };
+  chassisHighlight.value = -1;
+  if (item) item.open = false;
+}
+
+function scrollChassisHighlightIntoView() {
+  nextTick(() => {
+    const list = chassisListEl.value;
+    if (!list || chassisHighlight.value < 0) return;
+    const row = list.children[chassisHighlight.value];
+    row?.scrollIntoView?.({ block: 'nearest' });
+  });
+}
+
 function onChassisInput(item) {
-  item.chassis_number = item.chassis_number.toUpperCase();
-  clearTimeout(chassisTimers.get(item));
-  const timer = setTimeout(async () => {
-    if (!item.chassis_number.trim()) {
-      item.suggestions = [];
-      item.open = false;
+  item.chassis_number = (item.chassis_number || '').toUpperCase();
+  item.filterQuery = item.chassis_number;
+  openChassisMenu(item);
+}
+
+function onChassisFocus(item) {
+  // Open with the full in-stock list; typing then narrows via filterQuery.
+  openChassisMenu(item, { clearFilter: true });
+}
+
+function onChassisKeydown(item, event) {
+  const options = chassisOptionsFor(item);
+  if (event.key === 'ArrowDown') {
+    event.preventDefault();
+    if (!chassisMenu.value.open || chassisMenu.value.item !== item) {
+      openChassisMenu(item);
       return;
     }
-    const data = await searchCreditChassis(item.chassis_number.trim());
-    item.suggestions = data.chassis;
-    item.open = data.chassis.length > 0;
-  }, 200);
-  chassisTimers.set(item, timer);
+    if (!options.length) return;
+    chassisHighlight.value = Math.min(chassisHighlight.value + 1, options.length - 1);
+    scrollChassisHighlightIntoView();
+  } else if (event.key === 'ArrowUp') {
+    event.preventDefault();
+    if (!chassisMenu.value.open || chassisMenu.value.item !== item) {
+      openChassisMenu(item);
+      return;
+    }
+    if (!options.length) return;
+    chassisHighlight.value = Math.max(chassisHighlight.value - 1, 0);
+    scrollChassisHighlightIntoView();
+  } else if (event.key === 'Enter') {
+    if (!chassisMenu.value.open || chassisMenu.value.item !== item || !options.length) return;
+    event.preventDefault();
+    const hit = options[Math.max(0, chassisHighlight.value)];
+    if (hit) selectChassis(item, hit);
+  } else if (event.key === 'Escape') {
+    if (chassisMenu.value.open) {
+      event.preventDefault();
+      closeChassisMenu();
+    }
+  }
+}
+
+function onChassisBlur(item) {
+  setTimeout(() => {
+    closeChassisMenu();
+    // Keep only a chassis that exists in stock (dropdown selection).
+    const match = stockChassis.value.find(
+      (hit) => (hit.chassis || '').toUpperCase() === (item.chassis_number || '').trim().toUpperCase(),
+    );
+    if (!match) {
+      item.chassis_number = '';
+      item.filterQuery = '';
+    }
+  }, 150);
 }
 
 function selectChassis(item, hit) {
   item.chassis_number = hit.chassis;
-  if (!item.model.trim()) item.model = hit.model;
-  if (!item.color.trim()) item.color = hit.color;
-  if (!item.cash_price || item.cash_price === '0.00' || Number(item.cash_price) === 0) {
-    item.cash_price = Number(hit.cash_price || 0).toFixed(2);
-  }
+  item.filterQuery = hit.chassis;
+  item.model = hit.model || '';
+  item.color = hit.color || '';
+  item.cash_price = Number(hit.cash_price || 0).toFixed(2);
   if (!item.credit_price || item.credit_price === '0.00' || Number(item.credit_price) === 0) {
     item.credit_price = Number(hit.cash_price || 0).toFixed(2);
   }
   item.engine_no = hit.engine_no || '';
-  item.open = false;
+  closeChassisMenu();
 }
 
+function onChassisMenuReposition() {
+  if (chassisMenu.value.open && chassisMenu.value.item) {
+    positionChassisMenu(chassisMenu.value.item);
+  }
+}
 function addItem() {
   if (!canAddItem.value) return;
   form.items.push(blankItem());
@@ -228,6 +364,7 @@ async function submit() {
     });
     message.value = result.message;
     clearForm();
+    await loadStockChassis();
   } catch (e) {
     error.value = e.response?.data?.detail || 'Could not save the credit sale.';
   } finally {
@@ -235,8 +372,16 @@ async function submit() {
   }
 }
 
-onMounted(() => {
+onMounted(async () => {
   form.sale_date = todayIso();
+  window.addEventListener('scroll', onChassisMenuReposition, true);
+  window.addEventListener('resize', onChassisMenuReposition);
+  await loadStockChassis();
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener('scroll', onChassisMenuReposition, true);
+  window.removeEventListener('resize', onChassisMenuReposition);
 });
 </script>
 
@@ -310,8 +455,10 @@ onMounted(() => {
         </div>
       </div>
 
-      <div class="mt-8 border border-gray-200 rounded-xl p-4">
+      <div class="mt-8 border border-gray-200 rounded-xl p-4 overflow-visible">
         <h2 class="font-semibold text-gray-800 mb-3">Motorcycle Details</h2>
+        <p v-if="stockError" class="mb-3 text-sm text-red-600">{{ stockError }}</p>
+        <p v-else-if="stockLoading" class="mb-3 text-sm text-gray-500">Loading in-stock chassis…</p>
         <div class="overflow-x-auto">
           <table class="w-full text-sm">
             <thead>
@@ -327,15 +474,18 @@ onMounted(() => {
             </thead>
             <tbody>
               <tr v-for="(item, index) in form.items" :key="index" class="border-b align-top">
-                <td class="py-2 pr-2 relative">
-                  <input v-model="item.chassis_number" @input="onChassisInput(item)" placeholder="Chassis Number" class="w-40 px-2 py-2 border rounded uppercase" />
-                  <ul v-if="item.open" class="absolute z-20 mt-1 w-72 bg-white border rounded shadow max-h-48 overflow-auto">
-                    <li v-for="hit in item.suggestions" :key="hit.chassis">
-                      <button type="button" class="w-full text-left px-3 py-2 hover:bg-blue-50" @mousedown.prevent="selectChassis(item, hit)">
-                        {{ hit.chassis }} | {{ hit.model }} | {{ hit.color }}
-                      </button>
-                    </li>
-                  </ul>
+                <td class="py-2 pr-2">
+                  <input
+                    :ref="(el) => setChassisInputEl(item, el)"
+                    v-model="item.chassis_number"
+                    @input="onChassisInput(item)"
+                    @focus="onChassisFocus(item)"
+                    @blur="onChassisBlur(item)"
+                    @keydown="onChassisKeydown(item, $event)"
+                    placeholder="Select chassis..."
+                    autocomplete="off"
+                    class="w-44 px-2 py-2 border rounded uppercase"
+                  />
                 </td>
                 <td class="py-2 pr-2"><input v-model="item.model" placeholder="Model" class="w-36 px-2 py-2 border rounded" /></td>
                 <td class="py-2 pr-2"><input v-model="item.color" placeholder="Color" class="w-28 px-2 py-2 border rounded" /></td>
@@ -383,5 +533,34 @@ onMounted(() => {
         <button type="button" class="px-6 py-3 bg-gray-200 rounded-lg" @click="clearForm(); message = ''">Clear Form</button>
       </div>
     </form>
+
+    <!-- Fixed overlay so the list is not clipped by the table overflow scroller. -->
+    <Teleport to="body">
+      <ul
+        v-if="chassisMenu.open && openChassisOptions.length"
+        ref="chassisListEl"
+        class="fixed z-[9999] bg-white border rounded-lg shadow-lg max-h-56 overflow-auto"
+        :style="{ top: `${chassisMenu.top}px`, left: `${chassisMenu.left}px`, width: `${chassisMenu.width}px` }"
+      >
+        <li v-for="(hit, index) in openChassisOptions" :key="hit.chassis">
+          <button
+            type="button"
+            class="w-full text-left px-3 py-2 text-sm"
+            :class="index === chassisHighlight ? 'bg-blue-50' : 'hover:bg-blue-50'"
+            @mouseenter="chassisHighlight = index"
+            @mousedown.prevent="selectChassis(chassisMenu.item, hit)"
+          >
+            {{ hit.chassis }} | {{ hit.model }} | {{ hit.color }}
+          </button>
+        </li>
+      </ul>
+      <p
+        v-else-if="chassisMenu.open && !stockLoading"
+        class="fixed z-[9999] bg-white border rounded-lg shadow-lg px-3 py-2 text-sm text-gray-500"
+        :style="{ top: `${chassisMenu.top}px`, left: `${chassisMenu.left}px`, width: `${chassisMenu.width}px` }"
+      >
+        {{ stockError || 'No in-stock chassis match.' }}
+      </p>
+    </Teleport>
   </div>
 </template>

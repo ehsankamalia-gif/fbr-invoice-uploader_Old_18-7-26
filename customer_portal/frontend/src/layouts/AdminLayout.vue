@@ -55,37 +55,43 @@ function openGroup(key) {
 const defaultMainItems = [
   { perm: 'view_dashboard', label: 'Dashboard', icon: 'fas fa-tachometer-alt', routeName: 'admin-dashboard' },
   {
-    type: 'group', label: 'FBR Management', icon: 'fas fa-file-invoice', openKey: 'fbr',
+    type: 'group', label: 'FBR Invoices', icon: 'fas fa-file-invoice', openKey: 'fbr',
     children: [
       { perm: 'create_invoices', label: 'Create Invoice', icon: 'fas fa-file-invoice-dollar', routeName: 'admin-invoice-create' },
-      { perm: 'view_invoices', label: 'Invoices', icon: 'fas fa-file-invoice', routeName: 'admin-invoices' },
-      { perm: 'manage_fbr_config', label: 'FBR Configuration', icon: 'fas fa-cog', routeName: 'admin-fbr-config' },
-      { perm: 'view_sales_reports', label: 'Sales & FBR Reports', icon: 'fas fa-chart-line', routeName: 'admin-sales-reports' },
+      { perm: 'view_invoices', label: 'All Invoices', icon: 'fas fa-file-invoice', routeName: 'admin-invoices' },
+      { perm: 'manage_fbr_config', label: 'FBR Settings', icon: 'fas fa-cog', routeName: 'admin-fbr-config' },
+      { perm: 'view_sales_reports', label: 'Sales Reports', icon: 'fas fa-chart-line', routeName: 'admin-sales-reports' },
       { perm: 'view_print_document', label: 'Print Document', icon: 'fas fa-print', routeName: 'admin-print-document' },
-      { perm: 'manage_customers', label: 'Customers', icon: 'fas fa-address-book', routeName: 'admin-manage-customers' },
-      { perm: 'manage_product_models', label: 'Product Models', icon: 'fas fa-cogs', routeName: 'admin-manage-product-models' },
+      { perm: 'manage_customers', label: 'Manage Customers', icon: 'fas fa-address-book', routeName: 'admin-manage-customers' },
     ],
   },
   {
-    type: 'group', label: 'Customer Credit Management', icon: 'fas fa-hand-holding-usd', openKey: 'credit',
+    type: 'group', label: 'Credit Sales', icon: 'fas fa-hand-holding-usd', openKey: 'credit',
     children: [
-      { perms: ['manage_finance_sales', 'view_sales'], label: 'Credit Sale Entry', icon: 'fas fa-plus-circle', routeName: 'admin-credit-sale-entry' },
-      { perm: 'view_sales', label: 'Credit Sales', icon: 'fas fa-shopping-cart', routeName: 'admin-sales' },
+      { perms: ['manage_finance_sales', 'view_sales'], label: 'New Credit Sale', icon: 'fas fa-plus-circle', routeName: 'admin-credit-sale-entry' },
+      { perm: 'view_sales', label: 'Credit Sales List', icon: 'fas fa-shopping-cart', routeName: 'admin-sales' },
       { perm: 'view_payments', label: 'Payments', icon: 'fas fa-credit-card', routeName: 'admin-payments' },
-      { perm: 'view_old_credit_ledger', label: 'Old Running Credit', icon: 'fas fa-book-open', routeName: 'admin-old-credit-ledger' },
-      { perm: 'view_finance_credit_ledger', label: 'Advance Separate Finance', icon: 'fas fa-wallet', routeName: 'admin-finance-credit-ledger' },
+      { perms: ['view_customers', 'view_customer_summary'], label: 'Customers', icon: 'fas fa-users', routeName: 'admin-customers' },
+      { perm: 'view_dealers', label: 'Dealers', icon: 'fas fa-handshake', routeName: 'admin-dealers' },
+      { perm: 'view_old_credit_ledger', label: 'Old Credit Ledger', icon: 'fas fa-book-open', routeName: 'admin-old-credit-ledger' },
+      { perm: 'view_finance_credit_ledger', label: 'Finance Credit Ledger', icon: 'fas fa-wallet', routeName: 'admin-finance-credit-ledger' },
       { perm: 'view_combined_ledger', label: 'Combined Ledger', icon: 'fas fa-layer-group', routeName: 'admin-combined-ledger' },
-      { perm: 'manage_finance_installments', label: 'Finance Installments', icon: 'fas fa-hand-holding-usd', routeName: 'admin-manage-finance-installments' },
-      { perm: 'manage_finance_ledger', label: 'Finance Ledger', icon: 'fas fa-book', routeName: 'admin-manage-finance-ledger' },
-      { perm: 'view_spare_ledger', label: 'Spare Parts Ledger', icon: 'fas fa-exchange-alt', routeName: 'admin-spare-ledger-transactions' },
-      { perm: 'view_spare_ledger', label: 'Monthly Report', icon: 'fas fa-calendar-alt', routeName: 'admin-spare-ledger-monthly-report' },
-      { perm: 'view_spare_ledger', label: 'Monthly Summary', icon: 'fas fa-calendar', routeName: 'admin-spare-ledger-monthly-summary' },
+      { perm: 'manage_finance_installments', label: 'Installments', icon: 'fas fa-calendar-day', routeName: 'admin-manage-finance-installments' },
+      { perm: 'manage_finance_ledger', label: 'Ledger Entries', icon: 'fas fa-book', routeName: 'admin-manage-finance-ledger' },
     ],
   },
   {
-    type: 'group', label: 'Sales', icon: 'fas fa-receipt', openKey: 'sales',
+    type: 'group', label: 'Spare Parts', icon: 'fas fa-wrench', openKey: 'spare',
     children: [
-      { perm: 'view_advance_bookings', label: 'Advance Booking', icon: 'fas fa-calendar-check', routeName: 'admin-advance-bookings' },
+      { perm: 'view_spare_ledger', label: 'Transactions', icon: 'fas fa-exchange-alt', routeName: 'admin-spare-ledger-transactions' },
+      { perm: 'view_spare_ledger', label: 'Monthly Report', icon: 'fas fa-calendar-alt', routeName: 'admin-spare-ledger-monthly-report' },
+      { perm: 'view_spare_ledger', label: 'Monthly Summary', icon: 'fas fa-list-alt', routeName: 'admin-spare-ledger-monthly-summary' },
+    ],
+  },
+  {
+    type: 'group', label: 'Bookings & Quotes', icon: 'fas fa-calendar-check', openKey: 'bookings',
+    children: [
+      { perm: 'view_advance_bookings', label: 'Advance Bookings', icon: 'fas fa-calendar-check', routeName: 'admin-advance-bookings' },
       { perm: 'view_quotations', label: 'Quotations', icon: 'fas fa-file-alt', routeName: 'admin-quotations' },
     ],
   },
@@ -94,21 +100,16 @@ const defaultMainItems = [
     children: [
       { perm: 'view_inventory', label: 'Motorcycle Stock', icon: 'fas fa-motorcycle', routeName: 'admin-inventory' },
       { perm: 'view_prices', label: 'Prices', icon: 'fas fa-tags', routeName: 'admin-prices' },
+      { perm: 'manage_product_models', label: 'Product Models', icon: 'fas fa-cogs', routeName: 'admin-manage-product-models' },
       { perm: 'view_captured_data', label: 'Captured Data', icon: 'fas fa-camera', routeName: 'admin-captured-data' },
-    ],
-  },
-  {
-    type: 'group', label: 'Directory', icon: 'fas fa-address-book', openKey: 'directory',
-    children: [
-      { perms: ['view_customers', 'view_customer_summary'], label: 'Customers', icon: 'fas fa-users', routeName: 'admin-customers' },
-      { perm: 'view_dealers', label: 'Dealers', icon: 'fas fa-handshake', routeName: 'admin-dealers' },
     ],
   },
   { perm: 'view_transactions', label: 'Transactions', icon: 'fas fa-history', routeName: 'admin-transactions' },
   { perm: 'view_portal_accounts', label: 'Portal Accounts', icon: 'fas fa-user-shield', routeName: 'admin-portal-accounts' },
 ];
 
-const ORDER_KEY = 'admin_sidebar_order';
+// Bump when default menu grouping changes so saved drag order does not hide the update.
+const ORDER_KEY = 'admin_sidebar_order_v4';
 
 function readOrder() {
   try {

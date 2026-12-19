@@ -31,8 +31,8 @@ onMounted(async () => {
   <div>
     <div class="mb-8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
       <div>
-        <h1 class="text-3xl font-bold text-gray-800 mb-2"><i class="fas fa-handshake mr-3"></i>Dealer Directory</h1>
-        <p class="text-gray-600">Dealers from the shared customer directory</p>
+        <h1 class="text-3xl font-bold text-gray-800 mb-2"><i class="fas fa-handshake mr-3"></i>Dealers</h1>
+        <p class="text-gray-600">Dealers who have taken bikes on credit or loan</p>
       </div>
       <div class="flex gap-3">
         <input v-model="search" @input="onSearch" type="text" placeholder="Search dealer..."

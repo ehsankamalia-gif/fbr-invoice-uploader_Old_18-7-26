@@ -114,22 +114,57 @@ def credit_sale_buyers_view(request):
 @api_view(['GET'])
 @permission_classes([_WRITE])
 def credit_sale_chassis_view(request):
+    """In-stock chassis for the credit-sale dropdown.
+
+    Returns every IN_STOCK motorcycle that is not already on a credit or
+    finance sale. Optional ``q`` narrows the list by chassis substring;
+    without ``q`` the full stock list is returned so the form can show a
+    dropdown on focus.
+
+    Sold chassis are filtered in Python (not SQL ``EXCLUDE … IN``) because
+    Motorcycle / CreditSaleItem / FinanceCreditSale chassis columns use
+    different MySQL collations and cross-table compares raise OperationalError.
+    """
     query = (request.GET.get('q') or '').strip()
-    if not query:
-        return Response({'chassis': []})
-    sold_credit = CreditSaleItem.objects.values_list('chassis_number', flat=True)
-    bikes = (
-        Motorcycle.objects.select_related('product_model')
-        .filter(chassis_number__icontains=query)
-        .exclude(chassis_number__in=sold_credit)
-        .order_by('chassis_number')[:20]
+    sold = {
+        (c or '').strip().upper()
+        for c in CreditSaleItem.objects.values_list('chassis_number', flat=True)
+        if (c or '').strip()
+    }
+    sold.update(
+        (c or '').strip().upper()
+        for c in FinanceCreditSale.objects.values_list('chassis_no', flat=True)
+        if (c or '').strip()
     )
+
+    bikes_qs = (
+        Motorcycle.objects.select_related('product_model')
+        .filter(status=Motorcycle.IN_STOCK)
+        .order_by('chassis_number')
+    )
+    if query:
+        bikes_qs = bikes_qs.filter(chassis_number__icontains=query)
+
+    bikes = [
+        bike for bike in bikes_qs
+        if (bike.chassis_number or '').strip().upper() not in sold
+    ]
+    if query:
+        bikes = bikes[:50]
+
+    model_ids = {bike.product_model_id for bike in bikes if bike.product_model_id}
+    price_by_model = {}
+    if model_ids:
+        for price in (
+            Price.objects
+            .filter(product_model_id__in=model_ids, expiration_date__isnull=True)
+            .order_by('id')
+        ):
+            price_by_model[price.product_model_id] = price
+
     results = []
     for bike in bikes:
-        price = Price.objects.filter(
-            product_model_id=bike.product_model_id,
-            expiration_date__isnull=True,
-        ).order_by('-id').first()
+        price = price_by_model.get(bike.product_model_id)
         results.append({
             'chassis': bike.chassis_number,
             'model': bike.product_model.model_name if bike.product_model_id else 'Unknown',

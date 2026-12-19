@@ -18,7 +18,9 @@ function sectionFor(parentKey) {
 }
 
 function visible(item) {
-  if (item.type === 'group') return true;
+  if (item.type === 'group') {
+    return (item.children || []).some((child) => visible(child));
+  }
   return menu.canNav(item);
 }
 
@@ -48,7 +50,7 @@ function flatLinks(list) {
   <template v-else>
     <template v-for="item in items" :key="menu.menuItemKey(item)">
       <div
-        v-if="item.type === 'group'"
+        v-if="item.type === 'group' && visible(item)"
         class="mb-1 rounded-lg"
         :class="{ 'ring-1 ring-white/50': dragOverKey === menu.menuItemKey(item) }"
         :style="depth ? { marginLeft: `${depth * 12}px` } : null"

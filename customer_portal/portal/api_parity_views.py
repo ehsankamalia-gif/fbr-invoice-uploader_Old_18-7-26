@@ -17,6 +17,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .api_permissions import HasPortalPermission
+from .credit_customer_query import customers_with_credit_loans
 from .models import (
     AdvanceBooking,
     AdvanceBookingModelCounter,
@@ -161,8 +162,11 @@ class PriceDetailView(APIView):
 @api_view(['GET'])
 @permission_classes([HasPortalPermission('view_dealers')])
 def dealers_list_view(request):
+    """Credit-portal dealers: dealers who have taken bikes on credit/loan."""
     search = (request.GET.get('search') or '').strip()
-    qs = Customer.objects.filter(is_deleted=False, type=Customer.DEALER)
+    qs = customers_with_credit_loans(
+        Customer.objects.filter(is_deleted=False, type=Customer.DEALER)
+    )
     if search:
         qs = qs.filter(
             Q(name__icontains=search)

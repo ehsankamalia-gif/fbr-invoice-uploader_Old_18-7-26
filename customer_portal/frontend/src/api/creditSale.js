@@ -6,5 +6,8 @@ export const searchCreditBuyers = (q) =>
 export const searchCreditChassis = (q) =>
   api.get('admin/credit-sales/chassis/', { params: { q } }).then((r) => r.data);
 
+/** Full in-stock chassis list for the credit-sale dropdown (no query filter). */
+export const getCreditChassisStock = () =>
+  api.get('admin/credit-sales/chassis/').then((r) => r.data);
 export const createCreditSale = (data) =>
   api.post('admin/credit-sales/', data).then((r) => r.data);

@@ -13,6 +13,7 @@ from rest_framework.response import Response
 
 from .api_auth import CustomerPrincipal
 from .api_permissions import IsCustomer, IsStaffMember, HasPortalPermission
+from .credit_customer_query import customers_with_credit_loans
 from .forms import LoginForm
 from .models import (
     Customer, FinanceCreditSale, FinanceInstallment, FinanceLedger,
@@ -404,7 +405,10 @@ def admin_dashboard_view(request):
 @api_view(['GET'])
 @permission_classes([HasPortalPermission('view_customers')])
 def admin_customers_view(request):
-    customers = Customer.objects.filter(is_deleted=False).order_by('-id')
+    """Credit-portal customers: individuals who have taken bikes on credit/loan."""
+    customers = customers_with_credit_loans(
+        Customer.objects.filter(is_deleted=False, type=Customer.INDIVIDUAL)
+    ).order_by('-id')
     results = [
         {
             'id': customer.id,

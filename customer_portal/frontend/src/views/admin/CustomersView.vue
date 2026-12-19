@@ -22,15 +22,8 @@ onMounted(async () => {
     <div class="mb-8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
       <div>
         <h1 class="text-3xl font-bold text-gray-800 mb-2"><i class="fas fa-users mr-3"></i>Customers</h1>
-        <p class="text-gray-600">Manage all your customers</p>
+        <p class="text-gray-600">Customers who have taken bikes on credit or loan</p>
       </div>
-      <a
-        v-if="auth.can('manage_customers')"
-        href="/custom-admin/manage/customers/create/"
-        class="inline-flex items-center px-6 py-3 bg-gradient-to-r from-blue-500 to-blue-600 text-white font-medium rounded-lg hover:shadow-lg transition"
-      >
-        <i class="fas fa-plus mr-2"></i>Add Customer
-      </a>
     </div>
 
     <LoadingSpinner v-if="loading" />
