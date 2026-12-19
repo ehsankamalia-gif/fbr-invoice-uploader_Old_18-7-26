@@ -12,6 +12,8 @@ defineProps({
   span2: { type: Boolean, default: false },
   placeholder: { type: String, default: '' },
   maxlength: { type: [String, Number], default: undefined },
+  autocomplete: { type: String, default: 'off' },
+  inputmode: { type: String, default: undefined },
 });
 defineEmits(['update:modelValue']);
 </script>
@@ -56,6 +58,8 @@ defineEmits(['update:modelValue']);
       :value="modelValue"
       :placeholder="placeholder"
       :maxlength="maxlength"
+      :autocomplete="autocomplete"
+      :inputmode="inputmode"
       @input="$emit('update:modelValue', $event.target.value)"
       :class="INPUT_CLASS"
     />

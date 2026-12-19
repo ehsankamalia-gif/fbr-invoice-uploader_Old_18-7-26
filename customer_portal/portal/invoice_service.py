@@ -103,8 +103,29 @@ def generate_next_invoice_number(usin: str) -> str:
     return f'{usin}-{next_seq:04d}'
 
 
+def parse_color_list(raw) -> list[str]:
+    """Split a price `colors` value into uppercase names.
+
+    Prices store a comma string (\"Red, Black, Blue\") or a JSON list.
+    Inventory can also hold colours the price row never listed (e.g. GOLD
+    on CG125) — callers merge those separately.
+    """
+    if raw is None or raw == '':
+        return []
+    if isinstance(raw, (list, tuple)):
+        parts = raw
+    else:
+        parts = str(raw).replace(';', ',').split(',')
+    colors = []
+    for part in parts:
+        value = str(part).strip().strip('\'"[]').strip().upper()
+        if value and value not in colors:
+            colors.append(value)
+    return colors
+
+
 def _colors_for_model(product_model_id) -> list[str]:
-    """Uppercase colors configured on the model's active prices."""
+    """Uppercase colors from the model's active prices plus stock frames."""
     colors = []
     if not product_model_id:
         return colors
@@ -112,15 +133,22 @@ def _colors_for_model(product_model_id) -> list[str]:
         raw = ''
         if isinstance(price.optional_features, dict):
             raw = price.optional_features.get('colors') or price.optional_features.get('color') or ''
-        for part in str(raw).split(','):
-            value = part.strip().upper()
-            if value and value not in colors:
+        for value in parse_color_list(raw):
+            if value not in colors:
+                colors.append(value)
+    for stored in Motorcycle.objects.filter(product_model_id=product_model_id).values_list('color', flat=True):
+        for value in parse_color_list(stored):
+            if value not in colors:
                 colors.append(value)
     return colors
 
 
 def _require_listed_color(product_model_id, color: str) -> None:
-    """A model that lists colors only accepts one of those colors."""
+    """A model that lists colors only accepts one of those colors.
+
+    Stock frames (CG125 GOLD, extra Pridor colours) are allowed even when
+    the active price row omitted them — same as the desktop combo addItem.
+    """
     allowed = _colors_for_model(product_model_id)
     if allowed and (color or '').strip().upper() not in allowed:
         raise InvoiceValidationError('Select a color for this model.', field='color')
@@ -140,7 +168,10 @@ def get_price_for_model_color(product_model_id: int, color: str):
             colors_raw = ''
             if isinstance(p.optional_features, dict):
                 colors_raw = p.optional_features.get('colors') or p.optional_features.get('color') or ''
-            candidates = [''.join(ch for ch in c.strip() if ch.isalpha()).lower() for c in str(colors_raw).split(',')]
+            candidates = [
+                ''.join(ch for ch in c if ch.isalpha()).lower()
+                for c in parse_color_list(colors_raw)
+            ]
             if target in [c for c in candidates if c]:
                 return p
     return prices[0]
@@ -191,6 +222,28 @@ def _ntn_for_fbr(text: str) -> str:
     return value
 
 
+_MONTH_IN_TEXT = re.compile(
+    r'(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|SEPT|OCT|NOV|DEC)',
+    re.IGNORECASE,
+)
+_DATE_CHASSIS = re.compile(
+    r'^\d{1,2}[-/]([A-Za-z]{3,9}|\d{1,2})[-/]\d{2,4}$',
+)
+
+
+def looks_like_stock_chassis(value: str) -> bool:
+    """Invoice chassis picker should only list frame numbers, not dates
+    or other figures that happen to sit in the motorcycles table."""
+    text = (value or '').strip().upper()
+    if len(text) < 4 or any(ch.isspace() for ch in text):
+        return False
+    if _DATE_CHASSIS.match(text) or _MONTH_IN_TEXT.search(text):
+        return False
+    if not any(ch.isalpha() for ch in text) or not any(ch.isdigit() for ch in text):
+        return False
+    return True
+
+
 def _machine_number_error(label: str, text: str) -> str | None:
     value = (text or '').strip()
     if not value:
@@ -201,6 +254,8 @@ def _machine_number_error(label: str, text: str) -> str | None:
         return f'{label} must be at least 4 characters.'
     if not any(ch.isalnum() for ch in value):
         return f'{label} must include letters or digits.'
+    if label.lower().startswith('chassis') and not looks_like_stock_chassis(value):
+        return f'{label} is not a valid chassis number.'
     return None
 
 

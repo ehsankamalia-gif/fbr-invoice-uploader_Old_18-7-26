@@ -20,6 +20,11 @@ let copyTimer = null;
 const receiptReady = computed(() =>
   !!(receipt.value && receipt.value.sync_status === 'SYNCED' && receipt.value.fbr_invoice_number),
 );
+const receiptChassis = computed(() =>
+  receipt.value?.chassis_number
+  || receipt.value?.items?.[0]?.chassis_number
+  || '',
+);
 
 const motorcycles = ref([]);
 const productModels = ref([]);
@@ -83,16 +88,44 @@ function formatCnicValue(raw) {
   if (digits.length > 5) return `${digits.slice(0, 5)}-${digits.slice(5)}`;
   return digits;
 }
+function cnicCaretAfterFormat(raw, caret, formatted) {
+  const digitsBefore = (String(raw || '').slice(0, Math.max(0, caret || 0)).match(/\d/g) || []).length;
+  if (!digitsBefore) return 0;
+  let seen = 0;
+  for (let i = 0; i < formatted.length; i += 1) {
+    if (/\d/.test(formatted[i])) {
+      seen += 1;
+      if (seen === digitsBefore) return i + 1;
+    }
+  }
+  return formatted.length;
+}
+function restoreCnicCaret(raw, caret, formatted) {
+  const el = document.querySelector('#field-buyer_cnic input');
+  if (!el) return;
+  const pos = cnicCaretAfterFormat(raw, caret, formatted);
+  nextTick(() => {
+    el.setSelectionRange(pos, pos);
+  });
+}
 function formatPhoneValue(raw) {
   return (raw || '').replace(/\D/g, '').slice(0, 11);
 }
+function toUppercasePreserving(raw) {
+  return Array.from(raw || '').map((ch) => (/[A-Za-z]/.test(ch) ? ch.toUpperCase() : ch)).join('');
+}
 function formatNameValue(raw) {
-  return (raw || '').replace(/[^A-Za-z ]/g, '');
+  return toUppercasePreserving((raw || '').replace(/[^A-Za-z ]/g, ''));
+}
+function formatAddressValue(raw) {
+  return toUppercasePreserving(raw || '');
 }
 // Guards the lookup below so it fires once per distinct completed CNIC,
 // not on every keystroke after that (mirrors the desktop app's
 // _last_cnic_autofill guard in _on_invoice_cnic_changed).
 let lastCnicLookup = null;
+let cnicLookupTimer = null;
+let cnicLookupSeq = 0;
 // True once the current buyer fields were copied from an existing party.
 // A later unknown CNIC clears those copied values so the new buyer is entered fresh.
 let loadedFromRecord = false;
@@ -110,6 +143,8 @@ function buyerDetailsReady() {
 
 function focusChassisIfBuyerReady() {
   if (!buyerDetailsReady()) return;
+  const active = document.activeElement;
+  if (active && active.closest && active.closest('#field-buyer_cnic')) return;
   nextTick(() => {
     document.querySelector('#field-chassis_number input')?.focus();
   });
@@ -125,43 +160,52 @@ function clearLoadedBuyer() {
   loadedFromRecord = false;
 }
 
-async function onCnicInput(val) {
+async function runCnicLookup(formatted) {
+  const seq = ++cnicLookupSeq;
+  try {
+    const data = await lookupCustomerByCnic(formatted);
+    if (seq !== cnicLookupSeq || form.buyer_cnic !== formatted) return;
+    lastCnicLookup = formatted;
+    if (data.customer) {
+      const c = data.customer;
+      newCustomerCnic.value = false;
+      loadedFromRecord = true;
+      if (c.business_name) form.business_name = formatAddressValue(c.business_name);
+      if (c.name) form.buyer_name = formatNameValue(c.name);
+      if (c.father_name) form.buyer_father_name = formatNameValue(c.father_name);
+      if (c.phone) form.buyer_phone = formatPhoneValue(c.phone);
+      if (c.address) form.buyer_address = formatAddressValue(c.address);
+      if (c.ntn) form.buyer_ntn = formatNtnValue(c.ntn);
+      if (c.type) form.buyer_type = c.type;
+      focusChassisIfBuyerReady();
+      return;
+    }
+    newCustomerCnic.value = true;
+    form.buyer_type = 'INDIVIDUAL';
+    if (loadedFromRecord) clearLoadedBuyer();
+  } catch {
+    if (seq === cnicLookupSeq) lastCnicLookup = null;
+  }
+}
+
+function onCnicInput(val) {
   if (receipt.value) dismissReceipt();
+  const el = document.querySelector('#field-buyer_cnic input');
+  const caret = el ? el.selectionStart : String(val || '').length;
   const formatted = formatCnicValue(val);
   form.buyer_cnic = formatted;
+  restoreCnicCaret(val, caret, formatted);
 
   const digits = formatted.replace(/\D/g, '');
   if (digits.length !== 13) {
     lastCnicLookup = null;
     newCustomerCnic.value = false;
+    window.clearTimeout(cnicLookupTimer);
     return;
   }
   if (formatted === lastCnicLookup) return;
-  lastCnicLookup = formatted;
-
-  const data = await lookupCustomerByCnic(formatted);
-  // The user may have kept typing (or cleared the field) while the lookup
-  // was in flight - only apply it if this is still the current CNIC.
-  if (form.buyer_cnic !== formatted) return;
-  if (data.customer) {
-    const c = data.customer;
-    newCustomerCnic.value = false;
-    loadedFromRecord = true;
-    if (c.business_name) form.business_name = c.business_name;
-    if (c.name) form.buyer_name = c.name;
-    if (c.father_name) form.buyer_father_name = c.father_name;
-    if (c.phone) form.buyer_phone = formatPhoneValue(c.phone);
-    if (c.address) form.buyer_address = c.address;
-    if (c.ntn) form.buyer_ntn = formatNtnValue(c.ntn);
-    if (c.type) form.buyer_type = c.type;
-    focusChassisIfBuyerReady();
-    return;
-  }
-  // This CNIC is not a customer or a dealer. The buyer details the user
-  // fills in are saved as a customer.
-  newCustomerCnic.value = true;
-  form.buyer_type = 'INDIVIDUAL';
-  if (loadedFromRecord) clearLoadedBuyer();
+  window.clearTimeout(cnicLookupTimer);
+  cnicLookupTimer = window.setTimeout(() => { runCnicLookup(formatted); }, 250);
 }
 
 const businessResults = ref([]);
@@ -171,10 +215,10 @@ let businessSearchTimer = null;
 let businessSearchSeq = 0;
 
 function onBusinessInput(val) {
-  form.business_name = val;
+  form.business_name = formatAddressValue(val);
   businessActive.value = -1;
   window.clearTimeout(businessSearchTimer);
-  const query = (val || '').trim();
+  const query = form.business_name.trim();
   if (!query) {
     businessResults.value = [];
     businessOpen.value = false;
@@ -226,7 +270,7 @@ function onBusinessKeydown(event) {
 }
 
 function selectBusiness(dealer) {
-  form.business_name = dealer.business_name || '';
+  form.business_name = formatAddressValue(dealer.business_name || '');
   if (dealer.cnic) {
     form.buyer_cnic = formatCnicValue(dealer.cnic);
     lastCnicLookup = form.buyer_cnic;
@@ -234,7 +278,7 @@ function selectBusiness(dealer) {
   if (dealer.name) form.buyer_name = formatNameValue(dealer.name);
   if (dealer.father_name) form.buyer_father_name = formatNameValue(dealer.father_name);
   if (dealer.phone) form.buyer_phone = formatPhoneValue(dealer.phone);
-  if (dealer.address) form.buyer_address = dealer.address;
+  if (dealer.address) form.buyer_address = formatAddressValue(dealer.address);
   if (dealer.ntn) form.buyer_ntn = formatNtnValue(dealer.ntn);
   form.buyer_type = dealer.type || 'DEALER';
   newCustomerCnic.value = false;
@@ -256,15 +300,28 @@ function onNameInput(val) {
 function onFatherNameInput(val) {
   form.buyer_father_name = formatNameValue(val);
 }
+function onAddressInput(val) {
+  form.buyer_address = formatAddressValue(val);
+}
 function onNtnInput(val) {
   form.buyer_ntn = formatNtnValue(val);
 }
 
+function looksLikeStockChassis(value) {
+  const text = String(value || '').trim().toUpperCase();
+  if (text.length < 4 || /\s/.test(text)) return false;
+  if (/^\d{1,2}[-/]([A-Z]{3,9}|\d{1,2})[-/]\d{2,4}$/.test(text)) return false;
+  if (/(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|SEPT|OCT|NOV|DEC)/.test(text)) return false;
+  return /[A-Z]/.test(text) && /\d/.test(text);
+}
+
 const motorcycleOptions = computed(() =>
-  motorcycles.value.map((m) => ({
-    value: m.chassis_number,
-    label: `${m.chassis_number} - ${m.model_name}${m.color ? ' (' + m.color + ')' : ''}`,
-  })),
+  motorcycles.value
+    .filter((m) => looksLikeStockChassis(m.chassis_number))
+    .map((m) => ({
+      value: m.chassis_number,
+      label: `${m.chassis_number} - ${m.model_name}${m.color ? ' (' + m.color + ')' : ''}`,
+    })),
 );
 
 const productModelOptions = computed(() =>
@@ -275,15 +332,46 @@ const selectedProductModel = computed(() =>
   productModels.value.find((pm) => String(pm.id) === String(form.product_model_id)) || null,
 );
 
-// Colors for the selected model (from active price optional_features),
-// matching the desktop invoice Color combo behavior.
-const colorSelectOptions = computed(() => {
-  const fromModel = (selectedProductModel.value?.colors || []).map((c) => ({ value: c, label: c }));
-  if (fromModel.length) return fromModel;
-  return knownColors.value.map((c) => ({ value: c, label: c }));
-});
+function normalizeColor(raw) {
+  return String(raw || '').trim().toUpperCase();
+}
+
+function matchProductModel(modelName) {
+  const name = String(modelName || '').trim();
+  if (!name) return null;
+  const upper = name.toUpperCase();
+  return productModels.value.find((pm) => (pm.model_name || '') === name)
+    || productModels.value.find((pm) => (pm.model_name || '').toUpperCase() === upper)
+    || productModels.value.find((pm) => {
+      const listed = (pm.model_name || '').toUpperCase();
+      return listed.includes(upper) || upper.includes(listed);
+    })
+    || null;
+}
 
 const selectedMotorcycle = computed(() => motorcycles.value.find((m) => m.chassis_number === form.chassis_number) || null);
+
+// Colors for the selected model (price list + this chassis), matching
+// the desktop invoice Color combo — including GOLD on CG125 / extra Pridor.
+const colorSelectOptions = computed(() => {
+  const seen = new Set();
+  const out = [];
+  const add = (raw) => {
+    const value = normalizeColor(raw);
+    if (!value || seen.has(value)) return;
+    seen.add(value);
+    out.push({ value, label: value });
+  };
+  (selectedProductModel.value?.colors || []).forEach(add);
+  if (selectedMotorcycle.value?.color) add(selectedMotorcycle.value.color);
+  if (selectedProductModel.value) {
+    motorcycles.value
+      .filter((m) => (m.model_name || '').toUpperCase() === (selectedProductModel.value.model_name || '').toUpperCase())
+      .forEach((m) => add(m.color));
+  }
+  if (!out.length) knownColors.value.forEach(add);
+  return out;
+});
 
 // Chassis typed but not in current IN_STOCK list — still sellable when
 // Model + Color are chosen (desktop "add as SOLD" path).
@@ -325,6 +413,7 @@ const FIELD_LABELS = {
 const touched = reactive({});
 const submitted = ref(false);
 const serverErrors = ref({});
+const suppressFieldTouch = ref(false);
 
 function fieldMessage(field) {
   switch (field) {
@@ -364,11 +453,16 @@ const visibleIssues = computed(() => Object.keys(FIELD_LABELS)
 const ntnHint = computed(() => (touched.buyer_ntn || submitted.value ? ntnNote(form.buyer_ntn) : ''));
 
 function onFormFocusOut(event) {
+  if (suppressFieldTouch.value) return;
   const holder = event.target?.closest?.('[data-field]');
   if (!holder) return;
   const next = event.relatedTarget;
   if (next && holder.contains(next)) return;
   touched[holder.dataset.field] = true;
+}
+
+function resetTouched() {
+  Object.keys(touched).forEach((key) => { delete touched[key]; });
 }
 
 function focusField(field) {
@@ -377,6 +471,70 @@ function focusField(field) {
   holder.scrollIntoView({ behavior: 'smooth', block: 'center' });
   const control = holder.querySelector('input, select, textarea');
   if (control) control.focus();
+}
+
+// Desktop invoice Enter path: move to the next field until Engine Number,
+// then Enter submits to FBR (app/qt_ui/main_window.py).
+const ENTER_NAV_IDS = [
+  'invoice-business-name',
+  'field-buyer_cnic',
+  'field-buyer_name',
+  'field-buyer_father_name',
+  'field-buyer_ntn',
+  'field-buyer_phone',
+  'field-buyer_address',
+  'field-buyer_type',
+  'field-product_model_id',
+  'field-color',
+  'field-chassis_number',
+  'field-engine_number',
+];
+
+function navControl(id) {
+  const el = document.getElementById(id);
+  if (!el) return null;
+  const control = el.matches('input, select, textarea')
+    ? el
+    : el.querySelector('input:not([disabled]):not([readonly]), select:not([disabled])');
+  if (!control || control.disabled || control.readOnly) return null;
+  if (control.offsetParent === null) return null;
+  return control;
+}
+
+function focusNextEnterField(current) {
+  const controls = ENTER_NAV_IDS.map(navControl).filter(Boolean);
+  const index = controls.indexOf(current);
+  const next = index >= 0 ? controls[index + 1] : null;
+  if (!next) return;
+  next.focus();
+  if (next.tagName === 'INPUT' && typeof next.select === 'function') next.select();
+}
+
+function onFormKeydown(event) {
+  if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (event.isComposing) return;
+  const el = event.target;
+  if (!el || (el.tagName !== 'INPUT' && el.tagName !== 'SELECT')) return;
+  if (el.type === 'button' || el.type === 'submit') return;
+
+  if (el.id === 'invoice-business-name' && businessOpen.value && businessResults.value.length) {
+    return;
+  }
+
+  if (el.closest('#field-engine_number')) {
+    event.preventDefault();
+    submit();
+    return;
+  }
+
+  if (el.closest('#field-chassis_number')) {
+    if (document.querySelector('[data-chassis-dropdown]')) return;
+    event.preventDefault();
+    nextTick(() => focusField('engine_number'));
+    return;
+  }
+  event.preventDefault();
+  focusNextEnterField(el);
 }
 
 onMounted(async () => {
@@ -396,8 +554,9 @@ async function applyPriceFromModelColor() {
 
 async function onModelChange() {
   // Reset color when model changes; prefer first color for that model.
-  const colors = selectedProductModel.value?.colors || [];
-  form.color = colors[0] || '';
+  const colors = colorSelectOptions.value.map((option) => option.value);
+  const current = normalizeColor(form.color);
+  form.color = colors.includes(current) ? current : (colors[0] || '');
   await applyPriceFromModelColor();
 }
 
@@ -412,9 +571,14 @@ async function onChassisChange() {
   }
   const bike = selectedMotorcycle.value;
   form.engine_number = bike.engine_number || '';
-  const match = productModels.value.find((pm) => pm.model_name === bike.model_name);
+  const match = matchProductModel(bike.model_name);
   if (match) form.product_model_id = match.id;
-  if (bike.color) form.color = (bike.color || '').toUpperCase();
+  const color = normalizeColor(bike.color);
+  if (color) {
+    await nextTick();
+    const listed = colorSelectOptions.value.find((option) => option.value === color);
+    form.color = listed ? listed.value : color;
+  }
   const data = await getInvoicePricePreview(bike.id);
   if (data.price) {
     form.sale_value = data.price.sale_value;
@@ -471,17 +635,24 @@ async function submit() {
     saving.value = false;
   }
   if (createdOk) {
+    suppressFieldTouch.value = true;
+    submitted.value = false;
+    resetTouched();
     await nextTick();
     document.querySelector('#field-buyer_cnic input')?.focus();
+    await nextTick();
+    resetTouched();
+    window.setTimeout(() => { suppressFieldTouch.value = false; }, 0);
   }
 }
 
 function clearForm() {
+  suppressFieldTouch.value = true;
   errorMessage.value = '';
   errors.value = {};
   serverErrors.value = {};
   submitted.value = false;
-  Object.keys(touched).forEach((key) => { delete touched[key]; });
+  resetTouched();
   lastCnicLookup = null;
   loadedFromRecord = false;
   newCustomerCnic.value = false;
@@ -591,6 +762,7 @@ async function copyFbrNumber() {
         <p class="fiscal-meta">
           <span>Invoice {{ receipt.invoice_number }}</span>
           <span v-if="receipt.customer_name">{{ receipt.customer_name }}</span>
+          <span v-if="receiptChassis">{{ receiptChassis }}</span>
           <span>Rs. {{ fmt(receipt.total_amount) }}</span>
         </p>
       </div>
@@ -611,7 +783,7 @@ async function copyFbrNumber() {
 
       <p v-if="errorMessage" class="mb-6 p-4 bg-red-50 text-red-700 rounded-lg text-sm">{{ errorMessage }}</p>
 
-      <form @submit.prevent="submit" @focusout="onFormFocusOut">
+      <form novalidate @submit.prevent="submit" @focusout="onFormFocusOut" @keydown="onFormKeydown">
         <div v-if="visibleIssues.length" class="validation-banner" role="alert">
           <p class="validation-title">
             <i class="fas fa-exclamation-triangle"></i>
@@ -634,7 +806,8 @@ async function copyFbrNumber() {
             <input
               id="invoice-business-name"
               :value="form.business_name"
-              placeholder="Type a business name..."
+              class="buyer-uppercase"
+              placeholder="TYPE A BUSINESS NAME..."
               autocomplete="off"
               @input="onBusinessInput($event.target.value)"
               @keydown="onBusinessKeydown"
@@ -661,20 +834,21 @@ async function copyFbrNumber() {
           <div id="field-buyer_cnic" data-field="buyer_cnic">
             <FormField
               label="CNIC" required placeholder="33302-0085847-5" maxlength="15"
+              autocomplete="off" inputmode="numeric"
               :model-value="form.buyer_cnic" @update:modelValue="onCnicInput"
               :error="shownError('buyer_cnic')"
             />
           </div>
           <div id="field-buyer_name" data-field="buyer_name">
             <FormField
-              label="Name" required placeholder="e.g. Muhammad Ali"
+              label="Name" required placeholder="E.G. MUHAMMAD ALI" class="buyer-uppercase"
               :model-value="form.buyer_name" @update:modelValue="onNameInput"
               :error="shownError('buyer_name')"
             />
           </div>
           <div id="field-buyer_father_name" data-field="buyer_father_name">
             <FormField
-              label="Father Name" required placeholder="e.g. Ahmed Khan"
+              label="Father Name" required placeholder="E.G. AHMED KHAN" class="buyer-uppercase"
               :model-value="form.buyer_father_name" @update:modelValue="onFatherNameInput"
               :error="shownError('buyer_father_name')"
             />
@@ -695,20 +869,24 @@ async function copyFbrNumber() {
           </div>
           <div id="field-buyer_address" data-field="buyer_address">
             <FormField
-              label="Address" required placeholder="House/Street, Area, City" v-model="form.buyer_address"
+              label="Address" required placeholder="HOUSE/STREET, AREA, CITY"
+              class="buyer-uppercase"
+              :model-value="form.buyer_address" @update:modelValue="onAddressInput"
               :error="shownError('buyer_address')"
             />
           </div>
-          <div v-if="newCustomerCnic">
-            <label>Buyer Type</label>
-            <input value="Customer" readonly />
-            <p class="new-customer-note">This CNIC is not on file. The buyer details will be saved as a customer.</p>
+          <div id="field-buyer_type" data-field="buyer_type">
+            <template v-if="newCustomerCnic">
+              <label>Buyer Type</label>
+              <input value="Customer" readonly />
+              <p class="new-customer-note">This CNIC is not on file. The buyer details will be saved as a customer.</p>
+            </template>
+            <FormField
+              v-else
+              label="Buyer Type" type="select" v-model="form.buyer_type"
+              :options="[{ value: 'INDIVIDUAL', label: 'Customer' }, { value: 'DEALER', label: 'Dealer' }]"
+            />
           </div>
-          <FormField
-            v-else
-            label="Buyer Type" type="select" v-model="form.buyer_type"
-            :options="[{ value: 'INDIVIDUAL', label: 'Customer' }, { value: 'DEALER', label: 'Dealer' }]"
-          />
         </div>
 
         <!-- Matches desktop invoice "Product & Payment Details" group exactly -->
@@ -739,6 +917,7 @@ async function copyFbrNumber() {
                 placeholder="Type chassis number..."
                 v-model="form.chassis_number" :options="motorcycleOptions"
                 @update:modelValue="onChassisChange"
+                @picked="focusField('engine_number')"
                 :error="shownError('chassis_number')"
               />
             </div>
@@ -1123,6 +1302,11 @@ async function copyFbrNumber() {
 .invoice-form :deep(input::placeholder),
 .invoice-form :deep(textarea::placeholder) { color: #9aa5b4; }
 
+.invoice-form :deep(.buyer-uppercase input),
+.invoice-form :deep(input.buyer-uppercase) {
+  text-transform: uppercase;
+}
+
 .invoice-form :deep(input:where(:not([type='checkbox'], [type='radio'])):hover),
 .invoice-form :deep(select:hover),
 .invoice-form :deep(textarea:hover) { border-color: #94a3b8; }
@@ -1240,7 +1424,7 @@ async function copyFbrNumber() {
 /* Desktop-matched Product & Payment Details card */
 .product-payment-section {
   border-radius: 12px;
-  overflow: hidden;
+  overflow: visible;
   border: 1px solid #a7d7b5;
   background: #f3faf5;
 }

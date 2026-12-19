@@ -178,17 +178,24 @@ class InvoiceItemSerializer(serializers.ModelSerializer):
 class InvoiceSerializer(serializers.ModelSerializer):
     customer_name = serializers.CharField(source='customer.name', read_only=True, default=None)
     customer_cnic = serializers.CharField(source='customer.cnic', read_only=True, default=None)
+    chassis_number = serializers.SerializerMethodField()
     items = InvoiceItemSerializer(many=True, read_only=True)
 
     class Meta:
         model = Invoice
         fields = [
             'id', 'invoice_number', 'datetime', 'customer_name', 'customer_cnic',
+            'chassis_number',
             'total_sale_value', 'total_tax_charged', 'total_further_tax', 'total_amount',
             'discount', 'payment_mode', 'fbr_invoice_number', 'is_fiscalized',
             'sync_status', 'fbr_response_code', 'fbr_response_message',
             'status_updated_at', 'items',
         ]
+
+    def get_chassis_number(self, obj):
+        item = next(iter(obj.items.all()), None)
+        bike = getattr(item, 'motorcycle', None) if item else None
+        return (bike.chassis_number if bike else '') or ''
 
 
 class FBRConfigurationSerializer(serializers.ModelSerializer):

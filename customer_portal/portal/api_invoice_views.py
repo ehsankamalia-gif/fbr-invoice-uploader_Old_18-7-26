@@ -47,13 +47,16 @@ def invoice_form_options_view(request):
             'chassis_number': m.chassis_number,
             'engine_number': m.engine_number,
             'model_name': m.product_model.model_name if m.product_model else '',
-            'color': m.color,
+            'color': (m.color or '').strip().upper(),
         }
         for m in motorcycles
+        if invoice_service.looks_like_stock_chassis(m.chassis_number)
     ]
 
     # Priced models + colors from optional_features — same source the
     # desktop invoice Model/Color dropdowns use (active prices only).
+    # Stock frame colours are merged in so a CG125 GOLD / extra Pridor
+    # colour still appears in the Color select (desktop addItem).
     priced_by_model = {}
     for price in Price.objects.select_related('product_model').filter(expiration_date__isnull=True):
         pm = price.product_model
@@ -67,9 +70,21 @@ def invoice_form_options_view(request):
         colors_raw = ''
         if isinstance(price.optional_features, dict):
             colors_raw = price.optional_features.get('colors') or price.optional_features.get('color') or ''
-        for part in str(colors_raw).split(','):
-            value = part.strip().upper()
-            if value and value not in entry['colors']:
+        for value in invoice_service.parse_color_list(colors_raw):
+            if value not in entry['colors']:
+                entry['colors'].append(value)
+
+    for m in Motorcycle.objects.select_related('product_model').exclude(color__isnull=True).exclude(color=''):
+        pm = m.product_model
+        if not pm:
+            continue
+        entry = priced_by_model.setdefault(pm.id, {
+            'id': pm.id,
+            'model_name': pm.model_name,
+            'colors': [],
+        })
+        for value in invoice_service.parse_color_list(m.color):
+            if value not in entry['colors']:
                 entry['colors'].append(value)
 
     product_models = sorted(priced_by_model.values(), key=lambda m: m['model_name'] or '')
@@ -214,6 +229,11 @@ def invoice_create_view(request):
             return Response({e.field: [str(e)]}, status=400)
         return Response({'detail': str(e)}, status=400)
 
+    invoice = (
+        Invoice.objects.select_related('customer')
+        .prefetch_related('items__motorcycle')
+        .get(pk=invoice.pk)
+    )
     data = InvoiceSerializer(invoice).data
     if invoice.is_fiscalized and invoice.fbr_invoice_number:
         try:

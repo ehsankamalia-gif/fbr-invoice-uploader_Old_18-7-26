@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, watch } from 'vue';
+import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue';
 
 const props = defineProps({
   label: { type: String, required: true },
@@ -8,20 +8,17 @@ const props = defineProps({
   placeholder: { type: String, default: 'Type to search...' },
   required: { type: Boolean, default: false },
   error: { type: String, default: '' },
-  // When true, typing a value that matches nothing in `options` is kept as
-  // a literal value instead of being cleared - lets the caller accept a
-  // brand-new value (e.g. a chassis not yet in inventory).
   allowCustom: { type: Boolean, default: false },
-  // When true, the text box shows option.value after a dropdown pick
-  // (Enter / click) while the list itself still renders option.label —
-  // used by the invoice chassis field so the input is chassis-only.
   inputShowsValue: { type: Boolean, default: false },
 });
-const emit = defineEmits(['update:modelValue']);
+const emit = defineEmits(['update:modelValue', 'picked']);
 
 const query = ref('');
 const open = ref(false);
 const highlightedIndex = ref(-1);
+const inputEl = ref(null);
+const listEl = ref(null);
+const panelStyle = ref({});
 
 function displayFor(value) {
   const match = props.options.find((o) => o.value === value);
@@ -29,10 +26,6 @@ function displayFor(value) {
   return props.allowCustom ? value || '' : '';
 }
 
-// Keep the displayed text in sync when the selected value changes from
-// outside this component (e.g. the form resetting after a successful
-// submit) - only when it actually differs, so it never clobbers what the
-// user is currently typing.
 watch(
   () => props.modelValue,
   (value) => {
@@ -54,95 +47,231 @@ const filtered = computed(() => {
   return source.slice(0, 50);
 });
 
-function selectOption(option) {
-  // Input shows chassis (value) when inputShowsValue; dropdown still uses label.
+watch(filtered, () => {
+  if (!open.value) return;
+  if (!filtered.value.length) {
+    highlightedIndex.value = -1;
+    return;
+  }
+  if (highlightedIndex.value < 0 || highlightedIndex.value >= filtered.value.length) {
+    highlightedIndex.value = 0;
+  }
+  nextTick(scrollHighlighted);
+});
+
+function updatePanelPosition() {
+  const input = inputEl.value;
+  if (!input) return;
+  const r = input.getBoundingClientRect();
+  const gap = 4;
+  const maxH = 280;
+  const spaceBelow = window.innerHeight - r.bottom - 8;
+  const spaceAbove = r.top - 8;
+  const openUp = spaceBelow < 140 && spaceAbove > spaceBelow;
+  const height = Math.min(maxH, Math.max(openUp ? spaceAbove : spaceBelow, 96));
+  panelStyle.value = openUp
+    ? {
+        top: 'auto',
+        bottom: `${Math.round(window.innerHeight - r.top + gap)}px`,
+        left: `${Math.round(r.left)}px`,
+        width: `${Math.round(r.width)}px`,
+        maxHeight: `${Math.round(height)}px`,
+      }
+    : {
+        top: `${Math.round(r.bottom + gap)}px`,
+        bottom: 'auto',
+        left: `${Math.round(r.left)}px`,
+        width: `${Math.round(r.width)}px`,
+        maxHeight: `${Math.round(height)}px`,
+      };
+}
+
+function scrollHighlighted() {
+  const list = listEl.value;
+  if (!list) return;
+  const item = list.querySelector('[aria-selected="true"]');
+  item?.scrollIntoView({ block: 'nearest' });
+}
+
+function openList() {
+  open.value = true;
+  if (filtered.value.length && highlightedIndex.value < 0) highlightedIndex.value = 0;
+  nextTick(() => {
+    updatePanelPosition();
+    scrollHighlighted();
+  });
+}
+
+function selectOption(option, { picked } = { picked: false }) {
   query.value = props.inputShowsValue ? option.value : option.label;
   open.value = false;
   highlightedIndex.value = -1;
   emit('update:modelValue', option.value);
+  if (picked) emit('picked', option.value);
 }
 
 function onInput() {
-  open.value = true;
-  highlightedIndex.value = -1;
-  // Typing something that no longer matches the selected option updates
-  // the emitted value: cleared for a plain select, or kept as a literal
-  // custom value when allowCustom lets the caller accept new entries.
+  openList();
+  highlightedIndex.value = filtered.value.length ? 0 : -1;
   if (query.value !== displayFor(props.modelValue)) {
     emit('update:modelValue', props.allowCustom ? query.value.trim().toUpperCase() : '');
   }
 }
 
 function onFocus() {
-  open.value = true;
+  openList();
 }
 
 function onBlur() {
-  // A plain click on a dropdown item is handled via @mousedown.prevent
-  // below (which fires first and keeps focus), so this delay only matters
-  // for clicks fully outside the dropdown.
   setTimeout(() => {
     open.value = false;
   }, 150);
 }
 
 function onKeydown(e) {
-  if (!open.value) return;
   if (e.key === 'ArrowDown') {
     e.preventDefault();
-    highlightedIndex.value = Math.min(highlightedIndex.value + 1, filtered.value.length - 1);
-  } else if (e.key === 'ArrowUp') {
-    e.preventDefault();
-    highlightedIndex.value = Math.max(highlightedIndex.value - 1, 0);
-  } else if (e.key === 'Enter') {
-    e.preventDefault();
-    const opt = filtered.value[highlightedIndex.value];
-    if (opt) selectOption(opt);
-  } else if (e.key === 'Escape') {
-    open.value = false;
+    e.stopPropagation();
+    if (!open.value) openList();
+    if (!filtered.value.length) return;
+    highlightedIndex.value = highlightedIndex.value < 0
+      ? 0
+      : (highlightedIndex.value + 1) % filtered.value.length;
+    nextTick(scrollHighlighted);
+    return;
   }
+  if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!open.value) openList();
+    if (!filtered.value.length) return;
+    highlightedIndex.value = highlightedIndex.value <= 0
+      ? filtered.value.length - 1
+      : highlightedIndex.value - 1;
+    nextTick(scrollHighlighted);
+    return;
+  }
+  if (e.key === 'Enter') {
+    if (open.value && filtered.value.length) {
+      e.preventDefault();
+      e.stopPropagation();
+      const index = highlightedIndex.value >= 0 ? highlightedIndex.value : 0;
+      const opt = filtered.value[index];
+      if (opt) selectOption(opt, { picked: true });
+    }
+    return;
+  }
+  if (e.key === 'Escape' && open.value) {
+    e.preventDefault();
+    e.stopPropagation();
+    open.value = false;
+    return;
+  }
+  if (e.key === 'Tab') open.value = false;
 }
+
+function onWindowChange() {
+  if (open.value) updatePanelPosition();
+}
+
+onMounted(() => {
+  window.addEventListener('resize', onWindowChange);
+  window.addEventListener('scroll', onWindowChange, true);
+});
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', onWindowChange);
+  window.removeEventListener('scroll', onWindowChange, true);
+});
 </script>
 
 <template>
-  <div>
+  <div class="searchable-select">
     <label class="block text-sm font-semibold text-gray-700 mb-2">
       {{ label }}<span v-if="required" class="text-red-500"> *</span>
     </label>
     <div class="relative">
       <input
+        ref="inputEl"
         type="text"
         v-model="query"
         :placeholder="placeholder"
         autocomplete="off"
+        role="combobox"
+        :aria-expanded="open ? 'true' : 'false'"
+        aria-autocomplete="list"
+        aria-controls="searchable-select-list"
         @input="onInput"
         @focus="onFocus"
         @blur="onBlur"
         @keydown="onKeydown"
         class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition"
       />
+    </div>
+    <Teleport to="body">
       <div
         v-if="open && filtered.length"
-        class="absolute z-20 mt-1 w-full max-h-64 overflow-y-auto bg-white border border-gray-200 rounded-lg shadow-lg"
+        id="searchable-select-list"
+        ref="listEl"
+        data-chassis-dropdown="1"
+        class="searchable-select-panel"
+        role="listbox"
+        :style="panelStyle"
       >
         <div
           v-for="(option, index) in filtered"
           :key="option.value"
+          role="option"
+          :aria-selected="index === highlightedIndex ? 'true' : 'false'"
+          class="searchable-select-option"
+          :class="{ 'is-active': index === highlightedIndex }"
+          @mouseenter="highlightedIndex = index"
           @mousedown.prevent="selectOption(option)"
-          class="px-4 py-2 text-sm cursor-pointer hover:bg-blue-50"
-          :class="{ 'bg-blue-50': index === highlightedIndex }"
         >
           {{ option.label }}
         </div>
       </div>
       <div
         v-else-if="open && query.trim()"
-        class="absolute z-20 mt-1 w-full bg-white border border-gray-200 rounded-lg shadow-lg px-4 py-2 text-sm text-gray-500"
+        data-chassis-dropdown="1"
+        class="searchable-select-panel searchable-select-empty"
+        :style="panelStyle"
       >
         <template v-if="allowCustom">"{{ query }}" not found in inventory - will be added as a new sale.</template>
         <template v-else>No matching results.</template>
       </div>
-    </div>
+    </Teleport>
     <p v-if="error" class="text-xs text-red-600 mt-1">{{ error }}</p>
   </div>
 </template>
+
+<style>
+.searchable-select-panel {
+  position: fixed;
+  z-index: 9999;
+  overflow-x: hidden;
+  overflow-y: auto;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  box-shadow: 0 16px 32px -12px rgba(15, 23, 42, 0.28);
+}
+.searchable-select-option {
+  padding: 0.6rem 1rem;
+  font-size: 0.875rem;
+  line-height: 1.35;
+  color: #334155;
+  cursor: pointer;
+  border-bottom: 1px solid #f1f5f9;
+}
+.searchable-select-option:last-child { border-bottom: none; }
+.searchable-select-option.is-active,
+.searchable-select-option:hover {
+  color: #1d4ed8;
+  background: #eff6ff;
+}
+.searchable-select-empty {
+  padding: 0.7rem 1rem;
+  font-size: 0.85rem;
+  color: #64748b;
+}
+</style>
