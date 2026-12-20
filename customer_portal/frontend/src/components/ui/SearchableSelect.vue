@@ -107,7 +107,7 @@ function selectOption(option, { picked } = { picked: false }) {
   open.value = false;
   highlightedIndex.value = -1;
   emit('update:modelValue', option.value);
-  if (picked) emit('picked', option.value);
+  if (picked && option.value) emit('picked', option.value);
 }
 
 function onInput() {

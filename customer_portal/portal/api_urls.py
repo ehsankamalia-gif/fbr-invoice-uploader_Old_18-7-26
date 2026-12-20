@@ -67,9 +67,11 @@ urlpatterns = [
     path('admin/invoices/', api_invoice_views.InvoiceListView.as_view(), name='api_invoice_list'),
     path('admin/invoices/create/', api_invoice_views.invoice_create_view, name='api_invoice_create'),
     path('admin/invoices/options/', api_invoice_views.invoice_form_options_view, name='api_invoice_options'),
+    path('admin/invoices/stats/', api_invoice_views.invoice_stats_view, name='api_invoice_stats'),
     path('admin/invoices/price-preview/<int:motorcycle_id>/', api_invoice_views.invoice_price_preview_view, name='api_invoice_price_preview'),
     path('admin/invoices/price-preview-by-model/<int:product_model_id>/', api_invoice_views.invoice_price_preview_by_model_view, name='api_invoice_price_preview_by_model'),
     path('admin/invoices/customer-lookup/', api_invoice_views.invoice_customer_lookup_view, name='api_invoice_customer_lookup'),
+    path('admin/invoices/recent-customers/', api_invoice_views.invoice_recent_customers_view, name='api_invoice_recent_customers'),
     path('admin/invoices/business-lookup/', api_invoice_views.invoice_business_lookup_view, name='api_invoice_business_lookup'),
 
     # --- FBR Configuration (shared with the desktop app's Settings screen) ---

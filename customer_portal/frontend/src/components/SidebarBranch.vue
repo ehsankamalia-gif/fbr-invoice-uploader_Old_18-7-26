@@ -51,8 +51,12 @@ function flatLinks(list) {
     <template v-for="item in items" :key="menu.menuItemKey(item)">
       <div
         v-if="item.type === 'group' && visible(item)"
-        class="mb-1 rounded-lg"
-        :class="{ 'ring-1 ring-white/50': dragOverKey === menu.menuItemKey(item) }"
+        class="sidebar-group mb-1 rounded-lg"
+        :class="{
+          'sidebar-group-parent': depth === 0,
+          'sidebar-group-open': menu.isGroupOpen(item.openKey),
+          'ring-1 ring-white/50': dragOverKey === menu.menuItemKey(item),
+        }"
         :style="depth ? { marginLeft: `${depth * 12}px` } : null"
         @dragover.prevent="menu.onDragOver(item)"
         @drop.prevent="menu.onDrop(sectionFor(parentKey), item)"
@@ -74,25 +78,29 @@ function flatLinks(list) {
             @click="menu.toggleGroup(item.openKey)"
             @dragover.prevent.stop="menu.onDragOver(item)"
             @drop.prevent.stop="menu.onNest(item)"
-            class="sidebar-link flex-1 flex items-center justify-between px-3 py-3 rounded-lg"
+            class="sidebar-link sidebar-parent-btn flex-1 flex items-center justify-between px-3 py-3 rounded-lg"
             :class="depth ? 'text-sm' : ''"
           >
-            <span class="flex items-center"><i :class="item.icon" class="w-6 mr-3"></i>{{ item.label }}</span>
+            <span class="flex items-center"><i :class="item.icon" class="sidebar-parent-icon w-6 mr-3"></i>{{ item.label }}</span>
             <i class="fas fa-chevron-down text-xs transition-transform" :class="{ 'rotate-180': menu.isGroupOpen(item.openKey) }"></i>
           </button>
         </div>
-        <SidebarBranch
-          v-if="menu.isGroupOpen(item.openKey)"
-          :items="(item.children || []).filter(visible)"
-          :parent-key="item.openKey"
-          :depth="depth + 1"
-        />
+        <div v-if="menu.isGroupOpen(item.openKey)" class="sidebar-sub-panel">
+          <SidebarBranch
+            :items="(item.children || []).filter(visible)"
+            :parent-key="item.openKey"
+            :depth="depth + 1"
+          />
+        </div>
       </div>
       <div
         v-else-if="item.routeName && menu.canNav(item)"
-        class="flex items-center rounded-lg mb-1"
-        :class="{ 'ring-1 ring-white/50': dragOverKey === menu.menuItemKey(item) }"
-        :style="depth ? { marginLeft: `${depth * 12}px` } : null"
+        class="sidebar-item flex items-center rounded-lg mb-1"
+        :class="{
+          'sidebar-sub-item': depth > 0,
+          'ring-1 ring-white/50': dragOverKey === menu.menuItemKey(item),
+        }"
+        :style="depth ? { marginLeft: `${depth * 8}px` } : null"
         @dragover.prevent.stop="menu.onDragOver(item)"
         @drop.prevent.stop="menu.onDrop(sectionFor(parentKey), item)"
       >
@@ -107,7 +115,7 @@ function flatLinks(list) {
         <router-link
           :to="{ name: item.routeName }"
           class="sidebar-link flex-1 flex items-center pr-4 py-2 rounded-lg"
-          :class="[depth ? 'text-sm text-white/80' : 'py-3', { 'active bg-white/15': menu.route.name === item.routeName }]"
+          :class="[depth ? 'sidebar-sub-link text-sm' : 'sidebar-root-link py-3', { 'active bg-white/15': menu.route.name === item.routeName }]"
         >
           <i :class="[item.icon, depth ? 'w-5 mr-2' : 'w-6 mr-3']"></i>{{ item.label }}
         </router-link>

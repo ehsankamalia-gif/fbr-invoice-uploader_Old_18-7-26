@@ -53,6 +53,10 @@
 
     var businessMenu = form.querySelector('.business-menu');
     if (el.id === 'invoice-business-name' && businessMenu) return;
+    if (el.closest('#field-buyer_name') && (
+      document.querySelector('#field-buyer_name .business-menu')
+      || document.querySelector('.recent-panel')
+    )) return;
 
     var chassisMenu = document.querySelector('[data-chassis-dropdown]')
       || document.querySelector('#field-chassis_number .absolute.z-20');

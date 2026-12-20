@@ -1,6 +1,6 @@
 <script setup>
-import { ref, onMounted } from 'vue';
-import { listInvoices } from '../../api/invoices';
+import { ref, reactive, onMounted, onUnmounted } from 'vue';
+import { listInvoices, getInvoiceStats } from '../../api/invoices';
 import { useAuthStore } from '../../stores/auth';
 import LoadingSpinner from '../../components/ui/LoadingSpinner.vue';
 import { fmt, fmtDateTime } from '../../utils/format';
@@ -9,6 +9,17 @@ const auth = useAuthStore();
 const loading = ref(true);
 const invoices = ref([]);
 const search = ref('');
+const invoiceStats = reactive({ today: 0, month: 0, total: 0 });
+let statsTimer = null;
+
+async function loadInvoiceStats() {
+  try {
+    const data = await getInvoiceStats();
+    invoiceStats.today = data.today || 0;
+    invoiceStats.month = data.month || 0;
+    invoiceStats.total = data.total || 0;
+  } catch { /* keep last counts */ }
+}
 
 function statusClasses(status) {
   if (status === 'SYNCED') return 'bg-green-100 text-green-800';
@@ -23,7 +34,14 @@ async function load() {
   loading.value = false;
 }
 
-onMounted(load);
+onMounted(() => {
+  load();
+  loadInvoiceStats();
+  statsTimer = window.setInterval(loadInvoiceStats, 5000);
+});
+onUnmounted(() => {
+  if (statsTimer) window.clearInterval(statsTimer);
+});
 </script>
 
 <template>
@@ -33,7 +51,21 @@ onMounted(load);
         <h1 class="text-3xl font-bold text-gray-800 mb-2"><i class="fas fa-file-invoice mr-3"></i>Invoices</h1>
         <p class="text-gray-600">Sales invoices submitted to FBR</p>
       </div>
-      <div class="flex gap-3">
+      <div class="flex flex-wrap items-center gap-3">
+        <div class="flex gap-2">
+          <div class="px-3 py-2 rounded-xl bg-white border border-slate-200 shadow-sm min-w-[5.5rem]">
+            <p class="text-[0.65rem] font-extrabold uppercase tracking-wide text-slate-500">Today</p>
+            <p class="text-xl font-extrabold text-blue-700">{{ invoiceStats.today }}</p>
+          </div>
+          <div class="px-3 py-2 rounded-xl bg-white border border-slate-200 shadow-sm min-w-[5.5rem]">
+            <p class="text-[0.65rem] font-extrabold uppercase tracking-wide text-slate-500">This month</p>
+            <p class="text-xl font-extrabold text-purple-700">{{ invoiceStats.month }}</p>
+          </div>
+          <div class="px-3 py-2 rounded-xl bg-white border border-slate-200 shadow-sm min-w-[5.5rem]">
+            <p class="text-[0.65rem] font-extrabold uppercase tracking-wide text-slate-500">Total</p>
+            <p class="text-xl font-extrabold text-green-700">{{ invoiceStats.total }}</p>
+          </div>
+        </div>
         <router-link
           v-if="auth.can('manage_fbr_config')"
           :to="{ name: 'admin-fbr-config' }"

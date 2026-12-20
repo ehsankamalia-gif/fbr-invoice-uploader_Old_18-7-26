@@ -56,9 +56,27 @@
 
   document.addEventListener('focusin', function (event) {
     if (Date.now() > holdCnicUntil) return;
+    try {
+      if (localStorage.getItem('invoice_preserve_buyer') === '1') return;
+    } catch (e) {}
     var el = event.target;
     if (!el || !el.closest || !el.closest('#field-chassis_number')) return;
     var cnic = cnicInput();
     if (cnic) cnic.focus();
   }, true);
+
+  var xhrOpen = XMLHttpRequest.prototype.open;
+  XMLHttpRequest.prototype.open = function (method, url) {
+    this.__cnicUrl = String(url || '');
+    return xhrOpen.apply(this, arguments);
+  };
+  var xhrSend = XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.send = function () {
+    if (this.__cnicUrl && this.__cnicUrl.indexOf('admin/invoices/create/') !== -1) {
+      this.addEventListener('load', function () {
+        if (this.status >= 200 && this.status < 300) holdCnicUntil = 0;
+      });
+    }
+    return xhrSend.apply(this, arguments);
+  };
 })();

@@ -44,12 +44,38 @@ const openGroups = ref({});
 function isGroupOpen(key) {
   return !!openGroups.value[key];
 }
+
+function siblingGroupKeys(key) {
+  const walk = (list) => {
+    if ((list || []).some((item) => item.openKey === key)) {
+      return list.filter((item) => item.type === 'group' && item.openKey).map((item) => item.openKey);
+    }
+    for (const item of list || []) {
+      const found = walk(item.children);
+      if (found) return found;
+    }
+    return null;
+  };
+  return walk(mainItems.value) || [];
+}
+
+function setGroupOpen(key, shouldOpen) {
+  if (!key || key === 'main') return;
+  const next = { ...openGroups.value };
+  if (shouldOpen) {
+    for (const sibling of siblingGroupKeys(key)) next[sibling] = false;
+    next[key] = true;
+  } else {
+    next[key] = false;
+  }
+  openGroups.value = next;
+}
+
 function toggleGroup(key) {
-  openGroups.value = { ...openGroups.value, [key]: !openGroups.value[key] };
+  setGroupOpen(key, !openGroups.value[key]);
 }
 function openGroup(key) {
-  if (!key || key === 'main') return;
-  openGroups.value = { ...openGroups.value, [key]: true };
+  setGroupOpen(key, true);
 }
 
 const defaultMainItems = [
@@ -337,6 +363,7 @@ provide('sidebarMenu', {
     ></div>
 
     <aside
+      data-sidebar-accordion="1"
       class="sidebar-gradient text-white flex flex-col fixed md:relative z-50 h-screen transition-all duration-300"
       :class="[collapsed ? 'md:w-20' : 'md:w-64', 'w-64', sidebarOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0']"
     >

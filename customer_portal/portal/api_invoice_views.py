@@ -4,12 +4,16 @@ see portal/fbr_client.py), plus a read-only list of what's been submitted
 so far. Business logic lives in portal/invoice_service.py."""
 import logging
 
+from datetime import datetime
+
 from rest_framework import generics
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
+from django.db.models import F, OuterRef, Q, Subquery
+from django.db.models.functions import Coalesce
 
 from . import invoice_service
-from .api_permissions import HasPortalPermission
+from .api_permissions import HasAnyPortalPermission, HasPortalPermission
 from .fbr_client import get_active_fbr_settings
 from .models import Customer, Invoice, Motorcycle, Price, ProductModel
 from .serializers import InvoiceSerializer
@@ -27,6 +31,62 @@ class InvoiceListView(generics.ListAPIView):
         if search:
             qs = qs.filter(invoice_number__icontains=search)
         return qs[:200]
+
+
+def _naive_pkt_now():
+    """Naive Asia/Karachi wall-clock, matching desktop dt.datetime.now()."""
+    try:
+        from zoneinfo import ZoneInfo
+        return datetime.now(ZoneInfo('Asia/Karachi')).replace(tzinfo=None)
+    except Exception:
+        return datetime.now().replace(tzinfo=None)
+
+
+def _submitted_invoices():
+    """Same rule as the desktop header cards: an FBR invoice number is set."""
+    return Invoice.objects.exclude(Q(fbr_invoice_number__isnull=True) | Q(fbr_invoice_number=''))
+
+
+def _count_submitted_between(start, end):
+    """Compare the stored naive PKT `datetime` digits directly.
+
+    Django USE_TZ would otherwise convert the range (and DATE()) through UTC
+    and shift counts by five hours versus the desktop cards.
+    """
+    return _submitted_invoices().extra(
+        where=['datetime >= %s AND datetime <= %s'],
+        params=[
+            start.strftime('%Y-%m-%d %H:%M:%S'),
+            end.strftime('%Y-%m-%d %H:%M:%S'),
+        ],
+    ).count()
+
+
+@api_view(['GET'])
+@permission_classes([HasAnyPortalPermission('create_invoices', 'view_invoices')])
+def invoice_stats_view(request):
+    """Live counts of invoices submitted to FBR today / this month / all time.
+
+    Reads the shared invoices table, so desktop and portal uploads both count.
+    Bounds match app/qt_ui/invoice_list_dialog.scope_bounds.
+    """
+    now = _naive_pkt_now()
+    end_of_day = now.replace(hour=23, minute=59, second=59, microsecond=0)
+    start_of_day = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    start_of_month = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    next_number = ''
+    try:
+        settings = get_active_fbr_settings()
+        next_number = invoice_service.generate_next_invoice_number(settings.get('usin'))
+    except Exception:
+        next_number = ''
+    return Response({
+        'today': _count_submitted_between(start_of_day, end_of_day),
+        'month': _count_submitted_between(start_of_month, end_of_day),
+        'total': _submitted_invoices().count(),
+        'next_invoice_number': next_number,
+        'as_of': now.isoformat(),
+    })
 
 
 @api_view(['GET'])
@@ -180,6 +240,44 @@ def invoice_customer_lookup_view(request):
             'business_name': customer.business_name or '',
         }
     })
+
+
+def _customer_payload(customer):
+    return {
+        'id': customer.id,
+        'name': customer.name or '',
+        'father_name': customer.father_name or '',
+        'business_name': customer.business_name or '',
+        'cnic': customer.cnic or '',
+        'phone': customer.phone or '',
+        'address': customer.address or '',
+        'ntn': customer.ntn or '',
+        'type': customer.type,
+    }
+
+
+@api_view(['GET'])
+@permission_classes([HasPortalPermission('create_invoices')])
+def invoice_recent_customers_view(request):
+    """Recent buyers for the invoice form (desktop Recent Customers / F3).
+
+    Ordered by last invoice time, then created_at. Optional ``q`` filters
+    by name, CNIC, or phone so the same endpoint powers name typeahead.
+    """
+    query = (request.query_params.get('q') or '').strip()
+    last_invoice = Invoice.objects.filter(customer_id=OuterRef('pk')).order_by('-id').values('datetime')[:1]
+    qs = Customer.objects.filter(is_deleted=False).annotate(
+        last_activity=Coalesce(Subquery(last_invoice), F('created_at')),
+    )
+    if query:
+        qs = qs.filter(
+            Q(name__icontains=query)
+            | Q(cnic__icontains=query)
+            | Q(phone__icontains=query)
+            | Q(business_name__icontains=query)
+        )
+    rows = list(qs.order_by('-last_activity')[:15])
+    return Response({'results': [_customer_payload(c) for c in rows]})
 
 
 @api_view(['GET'])

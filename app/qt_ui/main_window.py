@@ -8739,10 +8739,13 @@ class MainWindow(QMainWindow):
             logger.error(f"Error checking for unpriced models: {e}")
 
     def _generate_invoice_number(self) -> None:
+        if not hasattr(self, "invoice_number_input"):
+            return
         db = SessionLocal()
         try:
             next_inv_num = invoice_service.generate_next_invoice_number(db)
-            self.invoice_number_input.setText(next_inv_num)
+            if self.invoice_number_input.text() != next_inv_num:
+                self.invoice_number_input.setText(next_inv_num)
         except Exception as exc:
             logger.error("Error generating invoice number: %s", exc)
             self.invoice_number_input.setText("ERROR")
@@ -9789,6 +9792,10 @@ class MainWindow(QMainWindow):
     def _update_invoice_upload_status(self) -> None:
         """Update the invoice upload status indicator with pending count."""
         # keeps the round Pending ball current as the background queue uploads invoices
+        # Next invoice number follows the shared invoices table so a portal
+        # (or other desktop) submit is reflected here without a page refresh.
+        if not getattr(self, "_invoice_submit_in_flight", False):
+            self._generate_invoice_number()
         self._update_pending_counter()
         try:
             from app.services.sync_service import sync_service
@@ -9892,6 +9899,7 @@ class MainWindow(QMainWindow):
             logger.warning("Duplicate _submit_invoice call prevented (button already disabled).")
             return
         self._invoice_submit_in_flight = True
+        self._generate_invoice_number()
 
         if not self._validate_invoice_form():
             self._invoice_submit_in_flight = False
