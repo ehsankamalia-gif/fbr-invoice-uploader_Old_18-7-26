@@ -1,7 +1,10 @@
 <script setup>
 import { ref, onMounted } from 'vue';
+import { useRouter } from 'vue-router';
 import { listManageCustomers, toggleCustomerDeleted } from '../../api/manage';
 import LoadingSpinner from '../../components/ui/LoadingSpinner.vue';
+
+const router = useRouter();
 
 const loading = ref(true);
 const customers = ref([]);
@@ -15,6 +18,10 @@ async function load() {
 function onSearchInput() {
   clearTimeout(debounceHandle);
   debounceHandle = setTimeout(load, 300);
+}
+
+function openInvoices(customer) {
+  router.push({ name: 'admin-manage-customer-invoices', params: { id: customer.id } });
 }
 
 async function toggleDeleted(customer) {
@@ -72,7 +79,13 @@ onMounted(async () => {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="customer in customers" :key="customer.id" class="border-b border-gray-100 hover:bg-gray-50">
+            <tr
+              v-for="customer in customers"
+              :key="customer.id"
+              class="border-b border-gray-100 hover:bg-blue-50 cursor-pointer"
+              title="View invoices"
+              @click="openInvoices(customer)"
+            >
               <td class="py-4 px-4 text-sm text-gray-800">{{ customer.id }}</td>
               <td class="py-4 px-4 text-sm font-semibold text-gray-800">{{ customer.name }}</td>
               <td class="py-4 px-4 text-sm text-gray-600">{{ customer.cnic }}</td>
@@ -84,7 +97,7 @@ onMounted(async () => {
                   :class="customer.is_deleted ? 'bg-red-100 text-red-800' : 'bg-green-100 text-green-800'"
                 >{{ customer.is_deleted ? 'Deleted' : 'Active' }}</span>
               </td>
-              <td class="py-4 px-4">
+              <td class="py-4 px-4" @click.stop>
                 <div class="flex items-center space-x-2">
                   <router-link :to="{ name: 'admin-manage-customer-edit', params: { id: customer.id } }" class="text-blue-600 hover:text-blue-800 transition" title="Edit">
                     <i class="fas fa-edit"></i>

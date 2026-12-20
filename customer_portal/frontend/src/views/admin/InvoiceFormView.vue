@@ -1,6 +1,6 @@
 <script setup>
 import { reactive, ref, computed, onMounted, onUnmounted, nextTick } from 'vue';
-import { getInvoiceFormOptions, getInvoicePricePreview, getInvoicePricePreviewByModel, createInvoice, lookupCustomerByCnic, searchRecentCustomers, searchBusinessNames, getInvoiceStats } from '../../api/invoices';
+import { getInvoiceFormOptions, getInvoicePricePreview, getInvoicePricePreviewByModel, createInvoice, lookupCustomerByCnic, searchBusinessNames, getInvoiceStats } from '../../api/invoices';
 import FormField from '../../components/ui/FormField.vue';
 import SearchableSelect from '../../components/ui/SearchableSelect.vue';
 import LoadingSpinner from '../../components/ui/LoadingSpinner.vue';
@@ -149,16 +149,6 @@ function onPreserveToggle(event) {
   try { localStorage.setItem(PRESERVE_KEY, preserveBuyer.value ? '1' : '0'); } catch { /* ignore */ }
   focusAfterPreserve();
 }
-
-const recentOpen = ref(false);
-const recentLoading = ref(false);
-const recentResults = ref([]);
-const recentActive = ref(-1);
-const nameSuggestOpen = ref(false);
-const nameSuggestResults = ref([]);
-const nameSuggestActive = ref(-1);
-let nameSearchTimer = null;
-let nameSearchSeq = 0;
 
 function buyerDetailsReady() {
   // Business name and NTN are optional. The rest of the buyer section has
@@ -326,92 +316,8 @@ function closeBusinessList() {
 function onPhoneInput(val) {
   form.buyer_phone = formatPhoneValue(val);
 }
-function applyCustomer(c) {
-  if (!c) return;
-  if (c.cnic) {
-    form.buyer_cnic = formatCnicValue(c.cnic);
-    lastCnicLookup = form.buyer_cnic;
-  }
-  if (c.business_name) form.business_name = formatAddressValue(c.business_name);
-  if (c.name) form.buyer_name = formatNameValue(c.name);
-  if (c.father_name) form.buyer_father_name = formatNameValue(c.father_name);
-  if (c.phone) form.buyer_phone = formatPhoneValue(c.phone);
-  if (c.address) form.buyer_address = formatAddressValue(c.address);
-  if (c.ntn) form.buyer_ntn = formatNtnValue(c.ntn);
-  if (c.type) form.buyer_type = c.type;
-  newCustomerCnic.value = false;
-  existingCustomerName.value = c.name || '';
-  loadedFromRecord = true;
-  recentOpen.value = false;
-  nameSuggestOpen.value = false;
-  nameSuggestResults.value = [];
-  focusChassisIfBuyerReady();
-}
-
 function onNameInput(val) {
   form.buyer_name = formatNameValue(val);
-  window.clearTimeout(nameSearchTimer);
-  const query = form.buyer_name.trim();
-  if (query.length < 2) {
-    nameSuggestResults.value = [];
-    nameSuggestOpen.value = false;
-    return;
-  }
-  nameSearchTimer = window.setTimeout(async () => {
-    const seq = ++nameSearchSeq;
-    try {
-      const data = await searchRecentCustomers(query);
-      if (seq !== nameSearchSeq) return;
-      nameSuggestResults.value = data.results || [];
-      nameSuggestOpen.value = nameSuggestResults.value.length > 0;
-      nameSuggestActive.value = nameSuggestOpen.value ? 0 : -1;
-    } catch {
-      if (seq === nameSearchSeq) {
-        nameSuggestResults.value = [];
-        nameSuggestOpen.value = false;
-      }
-    }
-  }, 200);
-}
-
-function onNameKeydown(event) {
-  const items = nameSuggestResults.value;
-  const open = nameSuggestOpen.value && items.length > 0;
-  if (event.key === 'ArrowDown' && open) {
-    event.preventDefault();
-    nameSuggestActive.value = nameSuggestActive.value < 0 ? 0 : (nameSuggestActive.value + 1) % items.length;
-  } else if (event.key === 'ArrowUp' && open) {
-    event.preventDefault();
-    nameSuggestActive.value = nameSuggestActive.value <= 0 ? items.length - 1 : nameSuggestActive.value - 1;
-  } else if (event.key === 'Enter' && open) {
-    event.preventDefault();
-    const index = nameSuggestActive.value >= 0 ? nameSuggestActive.value : 0;
-    applyCustomer(items[index]);
-  } else if (event.key === 'Escape' && nameSuggestOpen.value) {
-    event.preventDefault();
-    nameSuggestOpen.value = false;
-  }
-}
-
-async function openRecentCustomers() {
-  recentOpen.value = true;
-  recentLoading.value = true;
-  recentActive.value = 0;
-  try {
-    const data = await searchRecentCustomers('');
-    recentResults.value = data.results || [];
-  } catch {
-    recentResults.value = [];
-  } finally {
-    recentLoading.value = false;
-  }
-}
-
-function onRecentKeydown(event) {
-  if (event.key === 'F3') {
-    event.preventDefault();
-    openRecentCustomers();
-  }
 }
 function onFatherNameInput(val) {
   form.buyer_father_name = formatNameValue(val);
@@ -431,15 +337,14 @@ function looksLikeStockChassis(value) {
   return /[A-Z]/.test(text) && /\d/.test(text);
 }
 
-const motorcycleOptions = computed(() => [
-  { value: '', label: ' ' },
-  ...motorcycles.value
+const motorcycleOptions = computed(() =>
+  motorcycles.value
     .filter((m) => looksLikeStockChassis(m.chassis_number))
     .map((m) => ({
       value: m.chassis_number,
       label: `${m.chassis_number} - ${m.model_name}${m.color ? ' (' + m.color + ')' : ''}`,
     })),
-]);
+);
 
 const productModelOptions = computed(() =>
   productModels.value.map((pm) => ({ value: pm.id, label: pm.model_name })),
@@ -870,8 +775,6 @@ function clearForm() {
   businessResults.value = [];
   businessOpen.value = false;
   businessActive.value = -1;
-  nameSuggestOpen.value = false;
-  nameSuggestResults.value = [];
   form.buyer_cnic = '';
   form.buyer_name = '';
   form.buyer_father_name = '';
@@ -1055,7 +958,7 @@ async function copyFbrNumber() {
 
       <p v-if="errorMessage" class="mb-6 p-4 bg-red-50 text-red-700 rounded-lg text-sm">{{ errorMessage }}</p>
 
-      <form novalidate @submit.prevent="submit" @focusin="onFormFocusIn" @focusout="onFormFocusOut" @keydown="onFormKeydown($event); onRecentKeydown($event)">
+      <form novalidate @submit.prevent="submit" @focusin="onFormFocusIn" @focusout="onFormFocusOut" @keydown="onFormKeydown($event)">
         <div v-if="visibleIssues.length" class="validation-banner" role="alert">
           <p class="validation-title">
             <i class="fas fa-exclamation-triangle"></i>
@@ -1114,47 +1017,12 @@ async function copyFbrNumber() {
               <i class="fas fa-check-circle"></i> Existing customer: {{ existingCustomerName }}
             </p>
           </div>
-          <div id="field-buyer_name" data-field="buyer_name" class="name-lookup" @keydown="onNameKeydown">
-            <button type="button" class="recent-customers-btn" title="Recent customers (F3)" @click="openRecentCustomers">
-              <i class="fas fa-clock"></i> Recent
-            </button>
+          <div id="field-buyer_name" data-field="buyer_name">
             <FormField
-              label="Name" required placeholder="E.G. MUHAMMAD ALI  ·  type to search, F3 for recent" class="buyer-uppercase"
+              label="Name" required placeholder="E.G. MUHAMMAD ALI" class="buyer-uppercase"
               :model-value="form.buyer_name" @update:modelValue="onNameInput"
               :error="shownError('buyer_name')"
             />
-            <div v-if="nameSuggestOpen" class="business-menu" role="listbox">
-              <button
-                v-for="(hit, index) in nameSuggestResults"
-                :key="hit.id"
-                type="button"
-                :class="{ 'is-active': index === nameSuggestActive }"
-                @mouseenter="nameSuggestActive = index"
-                @mousedown.prevent="applyCustomer(hit)"
-              >
-                <span class="business-title">{{ hit.name }}</span>
-                <span class="business-meta">{{ hit.cnic }}<template v-if="hit.phone"> · {{ hit.phone }}</template></span>
-              </button>
-            </div>
-            <div v-if="recentOpen" class="recent-panel" role="dialog" aria-label="Recent customers">
-              <div class="recent-panel-head">
-                <strong>Recent customers</strong>
-                <button type="button" @click="recentOpen = false" aria-label="Close"><i class="fas fa-times"></i></button>
-              </div>
-              <p v-if="recentLoading" class="business-empty">Loading…</p>
-              <p v-else-if="!recentResults.length" class="business-empty">No recent customers</p>
-              <button
-                v-for="(hit, index) in recentResults"
-                :key="hit.id"
-                type="button"
-                :class="{ 'is-active': index === recentActive }"
-                @mouseenter="recentActive = index"
-                @mousedown.prevent="applyCustomer(hit)"
-              >
-                <span class="business-title">{{ hit.name }}</span>
-                <span class="business-meta">{{ hit.cnic }}<template v-if="hit.phone"> · {{ hit.phone }}</template></span>
-              </button>
-            </div>
           </div>
           <div id="field-buyer_father_name" data-field="buyer_father_name">
             <FormField

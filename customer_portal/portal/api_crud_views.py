@@ -7,7 +7,7 @@ api_views.py (Inventory / Sales, ported in Phase 2) - only create/edit/delete
 are added here for those two, matching how their list pages already work."""
 
 from django.contrib.auth.hashers import make_password
-from django.db.models import Q
+from django.db.models import Q, Sum
 from django.shortcuts import get_object_or_404
 from rest_framework import generics
 from rest_framework.decorators import api_view, permission_classes
@@ -16,7 +16,7 @@ from rest_framework.response import Response
 from .api_permissions import HasAnyPortalPermission, HasPortalPermission, IsStaffMember
 from .db_utils import refresh_pk_after_insert as _refresh_pk_after_insert
 from .models import (
-    Customer, ProductModel, Motorcycle, FinanceCreditSale,
+    Customer, Invoice, ProductModel, Motorcycle, FinanceCreditSale,
     FinanceInstallment, FinanceLedger, CustomerPortalAuth,
 )
 from .serializers import (
@@ -61,6 +61,72 @@ def customer_toggle_deleted_view(request, pk):
     customer.is_deleted = not customer.is_deleted
     customer.save(update_fields=['is_deleted'])
     return Response(CustomerSerializer(customer).data)
+
+
+@api_view(['GET'])
+@permission_classes([HasPortalPermission('manage_customers')])
+def customer_invoices_view(request, pk):
+    """Invoices attached to one customer record, for the Manage Customers row view."""
+    customer = get_object_or_404(Customer, pk=pk)
+    qs = (
+        Invoice.objects.filter(customer_id=customer.id)
+        .prefetch_related('items__motorcycle')
+        .order_by('-datetime', '-id')
+    )
+
+    try:
+        page = max(1, int(request.query_params.get('page') or 1))
+    except (TypeError, ValueError):
+        page = 1
+    try:
+        page_size = int(request.query_params.get('page_size') or 25)
+    except (TypeError, ValueError):
+        page_size = 25
+    page_size = min(max(page_size, 1), 100)
+
+    count = qs.count()
+    total_pages = max(1, (count + page_size - 1) // page_size) if count else 1
+    if page > total_pages:
+        page = total_pages
+    start = (page - 1) * page_size
+
+    invoices = []
+    amount = qs.aggregate(total=Sum('total_amount'))['total'] or 0
+    for inv in qs[start:start + page_size]:
+        item = next(iter(inv.items.all()), None)
+        bike = item.motorcycle if item else None
+        invoices.append({
+            'id': inv.id,
+            'invoice_number': inv.invoice_number,
+            'datetime': inv.datetime,
+            'chassis': bike.chassis_number if bike else '',
+            'engine': bike.engine_number if bike else '',
+            'total_amount': inv.total_amount,
+            'sync_status': inv.sync_status,
+            'fbr_invoice_number': inv.fbr_invoice_number or '',
+        })
+
+    return Response({
+        'customer': {
+            'id': customer.id,
+            'name': customer.name,
+            'cnic': customer.cnic,
+            'phone': customer.phone or '',
+            'type': customer.type,
+            'is_deleted': customer.is_deleted,
+        },
+        'summary': {
+            'total': count,
+            'synced': qs.filter(sync_status=Invoice.SYNCED).count(),
+            'pending': qs.filter(sync_status=Invoice.PENDING).count(),
+            'failed': qs.filter(sync_status=Invoice.FAILED).count(),
+            'amount': amount,
+        },
+        'invoices': invoices,
+        'count': count,
+        'page': page,
+        'page_size': page_size,
+    })
 
 
 # --- Product Models -----------------------------------------------------

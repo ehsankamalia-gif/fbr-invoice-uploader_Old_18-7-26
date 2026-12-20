@@ -34,6 +34,8 @@ const form = reactive({
 
 const buyerSuggestions = ref([]);
 const buyerOpen = ref(false);
+const buyerHighlight = ref(-1);
+const buyerListEl = ref(null);
 const stockChassis = ref([]);
 const stockLoading = ref(false);
 const stockError = ref('');
@@ -96,7 +98,26 @@ const dueDate = computed(() => {
 });
 const isAdvanced = computed(() => form.credit_method === 'advanced');
 const isCustomer = computed(() => form.buyer_type === 'Customer');
-const canAddItem = computed(() => !isAdvanced.value && !isCustomer.value);
+
+function filledText(value) {
+  return String(value ?? '').trim() !== '';
+}
+
+function positiveAmount(value) {
+  const amount = Number(value);
+  return Number.isFinite(amount) && amount > 0;
+}
+
+function motorcycleRowComplete(item) {
+  return filledText(item.chassis_number)
+    && filledText(item.model)
+    && filledText(item.color)
+    && positiveAmount(item.cash_price)
+    && positiveAmount(item.credit_price);
+}
+
+const motorcycleRowsComplete = computed(() => form.items.every(motorcycleRowComplete));
+const canAddItem = computed(() => !isAdvanced.value && !isCustomer.value && motorcycleRowsComplete.value);
 
 const totalCredit = computed(() => form.items.reduce((sum, item) => sum + (Number(item.credit_price) || 0), 0));
 const remaining = computed(() => totalCredit.value - (Number(form.advance) || 0));
@@ -118,12 +139,52 @@ function onBuyerInput() {
     if (!form.buyer_query.trim()) {
       buyerSuggestions.value = [];
       buyerOpen.value = false;
+      buyerHighlight.value = -1;
       return;
     }
     const data = await searchCreditBuyers(form.buyer_query.trim());
     buyerSuggestions.value = data.buyers;
     buyerOpen.value = data.buyers.length > 0;
+    buyerHighlight.value = data.buyers.length ? 0 : -1;
   }, 200);
+}
+
+function scrollBuyerHighlightIntoView() {
+  nextTick(() => {
+    const list = buyerListEl.value;
+    if (!list || buyerHighlight.value < 0) return;
+    list.children[buyerHighlight.value]?.scrollIntoView?.({ block: 'nearest' });
+  });
+}
+
+function onBuyerKeydown(event) {
+  const options = buyerSuggestions.value;
+  if (event.key === 'ArrowDown') {
+    event.preventDefault();
+    if (!options.length) return;
+    buyerOpen.value = true;
+    buyerHighlight.value = buyerHighlight.value < 0
+      ? 0
+      : Math.min(buyerHighlight.value + 1, options.length - 1);
+    scrollBuyerHighlightIntoView();
+  } else if (event.key === 'ArrowUp') {
+    event.preventDefault();
+    if (!options.length) return;
+    buyerOpen.value = true;
+    buyerHighlight.value = buyerHighlight.value <= 0
+      ? 0
+      : buyerHighlight.value - 1;
+    scrollBuyerHighlightIntoView();
+  } else if (event.key === 'Enter') {
+    if (!buyerOpen.value || !options.length) return;
+    event.preventDefault();
+    const hit = options[Math.max(0, buyerHighlight.value)];
+    if (hit) selectBuyer(hit);
+  } else if (event.key === 'Escape') {
+    if (!buyerOpen.value) return;
+    event.preventDefault();
+    buyerOpen.value = false;
+  }
 }
 
 function selectBuyer(buyer) {
@@ -132,6 +193,7 @@ function selectBuyer(buyer) {
   form.buyer_query = buyer.name;
   form.buyer_type = buyer.buyer_type;
   buyerOpen.value = false;
+  buyerHighlight.value = -1;
   if (buyer.buyer_type === 'Customer' && form.items.length > 1) {
     form.items.splice(1);
   }
@@ -327,6 +389,8 @@ function clearForm() {
   form.advance_mode = 'Cash';
   form.items = [blankItem()];
   buyerSuggestions.value = [];
+  buyerOpen.value = false;
+  buyerHighlight.value = -1;
   error.value = '';
 }
 
@@ -417,13 +481,24 @@ onBeforeUnmount(() => {
             v-model="form.buyer_query"
             @input="onBuyerInput"
             @focus="buyerOpen = buyerSuggestions.length > 0"
+            @keydown="onBuyerKeydown"
             placeholder="Search by Name, Phone or CNIC..."
             class="w-full px-4 py-3 border border-gray-300 rounded-lg uppercase"
             autocomplete="off"
           />
-          <ul v-if="buyerOpen" class="absolute z-20 mt-1 w-full bg-white border rounded-lg shadow max-h-56 overflow-auto">
-            <li v-for="buyer in buyerSuggestions" :key="buyer.id">
-              <button type="button" class="w-full text-left px-3 py-2 hover:bg-blue-50 text-sm" @mousedown.prevent="selectBuyer(buyer)">
+          <ul
+            v-if="buyerOpen"
+            ref="buyerListEl"
+            class="absolute z-20 mt-1 w-full bg-white border rounded-lg shadow max-h-56 overflow-auto"
+          >
+            <li v-for="(buyer, index) in buyerSuggestions" :key="buyer.id">
+              <button
+                type="button"
+                class="w-full text-left px-3 py-2 text-sm"
+                :class="index === buyerHighlight ? 'bg-blue-50' : 'hover:bg-blue-50'"
+                @mouseenter="buyerHighlight = index"
+                @mousedown.prevent="selectBuyer(buyer)"
+              >
                 {{ buyer.name }} | {{ buyer.buyer_type }} | {{ buyer.phone }} | {{ buyer.cnic }}
               </button>
             </li>
@@ -507,6 +582,7 @@ onBeforeUnmount(() => {
         >Add Another Motorcycle</button>
         <p v-if="isCustomer" class="text-sm text-gray-500 mt-2">Customers can only purchase one motorcycle on credit.</p>
         <p v-else-if="isAdvanced" class="text-sm text-gray-500 mt-2">Advanced Separate Finance handles each motorcycle as an independent account.</p>
+        <p v-else-if="!motorcycleRowsComplete" class="text-sm text-amber-700 mt-2">Fill chassis, model, color, price, and credit price before adding another. Description can stay empty.</p>
       </div>
 
       <div class="mt-6 ml-auto max-w-md border rounded-xl p-4 space-y-3">

@@ -693,6 +693,13 @@ def quotation_detail_view(request, quotation_number):
 # --- Sales & FBR reports + print document -----------------------------------
 
 
+def _report_date(value):
+    try:
+        return dt.datetime.strptime(value, '%Y-%m-%d').date().isoformat()
+    except (TypeError, ValueError):
+        return ''
+
+
 @api_view(['GET'])
 @permission_classes([HasPortalPermission('view_sales_reports')])
 def sales_reports_view(request):
@@ -713,20 +720,42 @@ def sales_reports_view(request):
         ).distinct()
     if status in ('PENDING', 'SYNCED', 'FAILED'):
         qs = qs.filter(sync_status=status)
+    # Invoice datetimes are stored as naive Pakistan wall-clock values.
+    # datetime__date converts them as UTC and shifts the calendar day, so
+    # compare the stored digits directly, matching the desktop report.
+    date_from = _report_date(date_from)
+    date_to = _report_date(date_to)
     if date_from:
-        qs = qs.filter(datetime__date__gte=date_from)
+        qs = qs.extra(where=['invoices.datetime >= %s'], params=[f'{date_from} 00:00:00'])
     if date_to:
-        qs = qs.filter(datetime__date__lte=date_to)
+        qs = qs.extra(where=['invoices.datetime <= %s'], params=[f'{date_to} 23:59:59'])
 
     summary = {
-        'total': Invoice.objects.count(),
-        'synced': Invoice.objects.filter(sync_status='SYNCED').count(),
-        'pending': Invoice.objects.filter(sync_status='PENDING').count(),
-        'failed': Invoice.objects.filter(sync_status='FAILED').count(),
+        'total': qs.count(),
+        'synced': qs.filter(sync_status='SYNCED').count(),
+        'pending': qs.filter(sync_status='PENDING').count(),
+        'failed': qs.filter(sync_status='FAILED').count(),
     }
 
+    try:
+        page = max(1, int(request.GET.get('page') or 1))
+    except (TypeError, ValueError):
+        page = 1
+    try:
+        page_size = int(request.GET.get('page_size') or 25)
+    except (TypeError, ValueError):
+        page_size = 25
+    page_size = min(max(page_size, 1), 100)
+
+    ordered = qs.order_by('-datetime', '-id')
+    count = ordered.count()
+    total_pages = max(1, (count + page_size - 1) // page_size) if count else 1
+    if page > total_pages:
+        page = total_pages
+    start = (page - 1) * page_size
+
     rows = []
-    for inv in qs.order_by('-datetime')[:500]:
+    for inv in ordered[start:start + page_size]:
         item = next(iter(inv.items.all()), None)
         bike = item.motorcycle if item else None
         rows.append({
@@ -740,7 +769,13 @@ def sales_reports_view(request):
             'total': inv.total_amount,
             'status': inv.sync_status,
         })
-    return Response({'invoices': rows, 'summary': summary, 'count': len(rows)})
+    return Response({
+        'invoices': rows,
+        'summary': summary,
+        'count': count,
+        'page': page,
+        'page_size': page_size,
+    })
 
 
 @api_view(['GET'])

@@ -11,6 +11,8 @@ export const getManageCustomer = (id) => api.get(`admin/manage/customers/${id}/`
 export const createManageCustomer = (data) => api.post('admin/manage/customers/', data).then((r) => r.data);
 export const updateManageCustomer = (id, data) => api.put(`admin/manage/customers/${id}/`, data).then((r) => r.data);
 export const toggleCustomerDeleted = (id) => api.post(`admin/manage/customers/${id}/toggle-deleted/`).then((r) => r.data);
+export const listCustomerInvoices = (id, { page = 1, pageSize = 25 } = {}) =>
+  api.get(`admin/manage/customers/${id}/invoices/`, { params: { page, page_size: pageSize } }).then((r) => r.data);
 
 // Product Models
 export const listProductModels = () => api.get('admin/manage/product-models/').then((r) => r.data);

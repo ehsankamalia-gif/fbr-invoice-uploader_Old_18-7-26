@@ -9,6 +9,13 @@
     {% load static %}
     <link rel="stylesheet" href="{% static 'spa/app.css' %}?v={{ spa_build_version }}">
     <link rel="stylesheet" href="{% static 'spa/sidebar-theme.css' %}?v={{ spa_build_version }}">
+    <style>
+      /* Keep the chassis suggestion list from being clipped by the product card. */
+      .product-payment-section,
+      .product-payment-body,
+      #field-chassis_number,
+      #field-chassis_number .relative { overflow: visible !important; }
+    </style>
 </head>
 <body>
     <div id="app"></div>
@@ -19,7 +26,6 @@
     <script src="{% static 'spa/invoice-receipt-chassis.js' %}?v={{ spa_build_version }}"></script>
     <script src="{% static 'spa/invoice-post-submit.js' %}?v={{ spa_build_version }}"></script>
     <script src="{% static 'spa/invoice-chassis-color.js' %}?v={{ spa_build_version }}"></script>
-    <script src="{% static 'spa/invoice-chassis-dropdown.js' %}?v={{ spa_build_version }}"></script>
     <script src="{% static 'spa/invoice-cnic-stable.js' %}?v={{ spa_build_version }}"></script>
     <script src="{% static 'spa/sidebar-accordion.js' %}?v={{ spa_build_version }}"></script>
     <script src="{% static 'spa/invoice-stats.js' %}?v={{ spa_build_version }}"></script>

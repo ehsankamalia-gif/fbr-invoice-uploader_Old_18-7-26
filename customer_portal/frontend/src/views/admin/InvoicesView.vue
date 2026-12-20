@@ -3,14 +3,30 @@ import { ref, reactive, onMounted, onUnmounted } from 'vue';
 import { listInvoices, getInvoiceStats } from '../../api/invoices';
 import { useAuthStore } from '../../stores/auth';
 import LoadingSpinner from '../../components/ui/LoadingSpinner.vue';
+import TablePagination from '../../components/ui/TablePagination.vue';
 import { fmt, fmtDateTime } from '../../utils/format';
 
 const auth = useAuthStore();
 const loading = ref(true);
 const invoices = ref([]);
 const search = ref('');
+const page = ref(1);
+const pageSize = ref(25);
+const totalCount = ref(0);
 const invoiceStats = reactive({ today: 0, month: 0, total: 0 });
 let statsTimer = null;
+let searchTimer = null;
+let loadSeq = 0;
+
+function onSearchInput() {
+  window.clearTimeout(searchTimer);
+  searchTimer = window.setTimeout(() => load(1), 250);
+}
+
+function searchNow() {
+  window.clearTimeout(searchTimer);
+  load(1);
+}
 
 async function loadInvoiceStats() {
   try {
@@ -27,20 +43,41 @@ function statusClasses(status) {
   return 'bg-red-100 text-red-800';
 }
 
-async function load() {
-  loading.value = true;
-  const data = await listInvoices(search.value);
-  invoices.value = data;
-  loading.value = false;
+async function load(nextPage = page.value) {
+  const requestId = ++loadSeq;
+  if (!invoices.value.length) loading.value = true;
+  try {
+    const data = await listInvoices({
+      search: search.value.trim(),
+      page: nextPage,
+      pageSize: pageSize.value,
+    });
+    if (requestId !== loadSeq) return;
+    invoices.value = data.results || [];
+    totalCount.value = data.count || 0;
+    page.value = nextPage;
+  } finally {
+    if (requestId === loadSeq) loading.value = false;
+  }
+}
+
+function onPageChange(nextPage) {
+  load(nextPage);
+}
+
+function onPageSizeChange(nextSize) {
+  pageSize.value = nextSize;
+  load(1);
 }
 
 onMounted(() => {
-  load();
+  load(1);
   loadInvoiceStats();
   statsTimer = window.setInterval(loadInvoiceStats, 5000);
 });
 onUnmounted(() => {
   if (statsTimer) window.clearInterval(statsTimer);
+  window.clearTimeout(searchTimer);
 });
 </script>
 
@@ -85,8 +122,9 @@ onUnmounted(() => {
 
     <div class="mb-6">
       <input
-        v-model="search" @keyup.enter="load" type="text" placeholder="Search by invoice number..."
-        class="w-full sm:w-96 px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition"
+        v-model="search" @input="onSearchInput" @keyup.enter="searchNow" type="text"
+        placeholder="Search chassis, engine, invoice, FBR invoice or name..."
+        class="w-full sm:w-[32rem] px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition"
       />
     </div>
 
@@ -131,6 +169,15 @@ onUnmounted(() => {
           </tbody>
         </table>
       </div>
+
+      <TablePagination
+        v-if="totalCount"
+        :page="page"
+        :page-size="pageSize"
+        :total="totalCount"
+        @update:page="onPageChange"
+        @update:page-size="onPageSizeChange"
+      />
     </div>
   </div>
 </template>

@@ -30,6 +30,7 @@ import SpareLedgerMonthlySummaryView from '../views/admin/SpareLedgerMonthlySumm
 
 import ManageCustomersView from '../views/admin/ManageCustomersView.vue';
 import CustomerFormView from '../views/admin/CustomerFormView.vue';
+import CustomerInvoicesView from '../views/admin/CustomerInvoicesView.vue';
 import DealerFormView from '../views/admin/DealerFormView.vue';
 import ManageProductModelsView from '../views/admin/ManageProductModelsView.vue';
 import ProductModelFormView from '../views/admin/ProductModelFormView.vue';
@@ -100,6 +101,7 @@ const routes = [
       { path: 'manage/customers', name: 'admin-manage-customers', component: ManageCustomersView, meta: { perm: 'manage_customers' } },
       { path: 'manage/customers/create', name: 'admin-manage-customer-create', component: CustomerFormView, meta: { perm: 'manage_customers' } },
       { path: 'manage/customers/:id/edit', name: 'admin-manage-customer-edit', component: CustomerFormView, props: true, meta: { perm: 'manage_customers' } },
+      { path: 'manage/customers/:id/invoices', name: 'admin-manage-customer-invoices', component: CustomerInvoicesView, props: true, meta: { perm: 'manage_customers' } },
 
       { path: 'manage/product-models', name: 'admin-manage-product-models', component: ManageProductModelsView, meta: { perm: 'manage_product_models' } },
       { path: 'manage/product-models/create', name: 'admin-manage-product-model-create', component: ProductModelFormView, meta: { perm: 'manage_product_models' } },

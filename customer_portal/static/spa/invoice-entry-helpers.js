@@ -175,16 +175,6 @@
       reset.addEventListener('click', resetForm);
       actions.insertBefore(reset, actions.querySelector('.btn-cancel') || actions.querySelector('.btn-submit'));
     }
-    var name = document.getElementById('field-buyer_name');
-    if (name && !name.querySelector('.recent-customers-btn')) {
-      var btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'recent-customers-btn';
-      btn.title = 'Recent customers (F3)';
-      btn.innerHTML = '<i class="fas fa-clock"></i> Recent';
-      btn.addEventListener('click', function () { openRecent(''); });
-      name.appendChild(btn);
-    }
   }
 
   function showExisting(name) {
@@ -291,20 +281,10 @@
     if (event.target && event.target.closest && event.target.closest('#field-buyer_cnic')) {
       maybeLookupCnic();
     }
-    if (event.target && event.target.closest && event.target.closest('#field-buyer_name')) {
-      window.clearTimeout(nameTimer);
-      var q = (event.target.value || '').trim();
-      if (q.length < 2) { closeMenus(); return; }
-      nameTimer = window.setTimeout(function () { openRecent(q); }, 200);
-    }
   }, true);
 
   document.addEventListener('keydown', function (event) {
     if (!page()) return;
-    if (event.key === 'F3') {
-      event.preventDefault();
-      openRecent('');
-    }
     if (event.key === 'Escape') closeMenus();
   }, true);
 

@@ -8,6 +8,7 @@ from datetime import datetime
 
 from rest_framework import generics
 from rest_framework.decorators import api_view, permission_classes
+from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 from django.db.models import F, OuterRef, Q, Subquery
 from django.db.models.functions import Coalesce
@@ -21,16 +22,29 @@ from .serializers import InvoiceSerializer
 logger = logging.getLogger(__name__)
 
 
+class InvoicePagination(PageNumberPagination):
+    page_size = 25
+    page_size_query_param = 'page_size'
+    max_page_size = 100
+
+
 class InvoiceListView(generics.ListAPIView):
     serializer_class = InvoiceSerializer
     permission_classes = [HasPortalPermission('view_invoices')]
+    pagination_class = InvoicePagination
 
     def get_queryset(self):
         qs = Invoice.objects.select_related('customer').prefetch_related('items', 'items__motorcycle').order_by('-id')
-        search = self.request.query_params.get('search')
+        search = (self.request.query_params.get('search') or '').strip()
         if search:
-            qs = qs.filter(invoice_number__icontains=search)
-        return qs[:200]
+            qs = qs.filter(
+                Q(invoice_number__icontains=search)
+                | Q(fbr_invoice_number__icontains=search)
+                | Q(customer__name__icontains=search)
+                | Q(items__motorcycle__chassis_number__icontains=search)
+                | Q(items__motorcycle__engine_number__icontains=search)
+            ).distinct()
+        return qs
 
 
 def _naive_pkt_now():

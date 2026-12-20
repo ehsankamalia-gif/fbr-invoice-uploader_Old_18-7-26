@@ -41,6 +41,7 @@ urlpatterns = [
     path('admin/manage/customers/', api_crud_views.CustomerListCreateView.as_view(), name='api_manage_customers'),
     path('admin/manage/customers/<int:pk>/', api_crud_views.CustomerDetailView.as_view(), name='api_manage_customer_detail'),
     path('admin/manage/customers/<int:pk>/toggle-deleted/', api_crud_views.customer_toggle_deleted_view, name='api_manage_customer_toggle_deleted'),
+    path('admin/manage/customers/<int:pk>/invoices/', api_crud_views.customer_invoices_view, name='api_manage_customer_invoices'),
 
     path('admin/manage/product-models/', api_crud_views.ProductModelListCreateView.as_view(), name='api_manage_product_models'),
     path('admin/manage/product-models/<int:pk>/', api_crud_views.ProductModelDetailView.as_view(), name='api_manage_product_model_detail'),

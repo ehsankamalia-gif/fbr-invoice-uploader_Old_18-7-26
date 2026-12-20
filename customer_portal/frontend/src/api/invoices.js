@@ -12,7 +12,13 @@ export const searchRecentCustomers = (q) =>
   api.get('admin/invoices/recent-customers/', { params: q ? { q } : {} }).then((r) => r.data);
 export const searchBusinessNames = (q) =>
   api.get('admin/invoices/business-lookup/', { params: { q } }).then((r) => r.data);
-export const listInvoices = (search) =>
-  api.get('admin/invoices/', { params: search ? { search } : {} }).then((r) => r.data);
+export const listInvoices = ({ search, page = 1, pageSize = 25 } = {}) =>
+  api.get('admin/invoices/', {
+    params: {
+      page,
+      page_size: pageSize,
+      ...(search ? { search } : {}),
+    },
+  }).then((r) => r.data);
 export const getInvoiceStats = () =>
   api.get('admin/invoices/stats/').then((r) => r.data);
