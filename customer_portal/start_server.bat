@@ -31,11 +31,13 @@ echo.
 echo Django system checks passed!
 echo.
 echo ========================================
-echo Starting server on http://127.0.0.1:8000
+echo Starting server on all interfaces (port 8000)
+echo   Local:  http://127.0.0.1:8000
+echo   Remote: http://100.65.124.111:8000
 echo Press Ctrl+C to stop the server
 echo ========================================
 echo.
 
-python manage.py runserver 127.0.0.1:8000
+python manage.py runserver 0.0.0.0:8000
 
 pause

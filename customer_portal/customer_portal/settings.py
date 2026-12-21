@@ -50,8 +50,26 @@ SECRET_KEY = _django_secret_key()
 # exposed tracebacks on any host.
 DEBUG = os.getenv('DJANGO_DEBUG', 'False') == 'True'
 
-_allowed = os.getenv("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1")
+# Remote LAN / Tailscale access (set PORTAL_REMOTE_HOST to change the IP).
+PORTAL_REMOTE_HOST = (os.getenv("PORTAL_REMOTE_HOST") or "100.65.124.111").strip()
+PORTAL_BIND_PORT = (os.getenv("PORTAL_BIND_PORT") or "8000").strip()
+
+_allowed = os.getenv(
+    "DJANGO_ALLOWED_HOSTS",
+    f"localhost,127.0.0.1,0.0.0.0,{PORTAL_REMOTE_HOST}",
+)
 ALLOWED_HOSTS = [host.strip() for host in _allowed.split(",") if host.strip()]
+
+_csrf_raw = os.getenv("DJANGO_CSRF_TRUSTED_ORIGINS", "")
+if _csrf_raw.strip():
+    CSRF_TRUSTED_ORIGINS = [origin.strip() for origin in _csrf_raw.split(",") if origin.strip()]
+else:
+    CSRF_TRUSTED_ORIGINS = [
+        "http://localhost:8000",
+        "http://127.0.0.1:8000",
+        f"http://{PORTAL_REMOTE_HOST}:{PORTAL_BIND_PORT}",
+        f"http://{PORTAL_REMOTE_HOST}",
+    ]
 
 INSTALLED_APPS = [
     'django.contrib.admin',
