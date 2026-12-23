@@ -1,7 +1,7 @@
 @echo off
 chcp 65001 >nul
 echo ========================================
-echo   Starting Django Development Server
+echo   Starting Waitress live server
 echo ========================================
 echo.
 
@@ -31,7 +31,7 @@ echo.
 echo Django system checks passed!
 echo.
 echo ========================================
-echo Starting server on all interfaces (port 8000)
+echo Starting Waitress on all interfaces (port 8000)
 echo   Local:  http://127.0.0.1:8000
 echo   Remote: http://100.65.124.111:8000
 echo   Public: http://223.123.76.14:8000
@@ -39,6 +39,6 @@ echo Press Ctrl+C to stop the server
 echo ========================================
 echo.
 
-python manage.py runserver 0.0.0.0:8000
+python -m waitress --listen=0.0.0.0:8000 --threads=6 --channel-timeout=120 customer_portal.wsgi:application
 
 pause

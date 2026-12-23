@@ -3,6 +3,16 @@ echo ==========================================
 echo      FBR Invoice Uploader - Auto Sync
 echo ==========================================
 echo.
+echo Do not use this script to update the live website.
+echo It pulls "main" (this repo uses "master") and can hide
+echo changes from the other PC.
+echo.
+echo Office live update:  update_live.bat
+echo Daily commits:       SourceTree  (see LIVE_WORKFLOW.txt)
+echo.
+echo Continuing in 8 seconds. Press Ctrl+C to cancel.
+timeout /t 8 /nobreak
+echo.
 
 echo 1. Downloading latest changes (Git Pull)...
 git pull origin main -X ours

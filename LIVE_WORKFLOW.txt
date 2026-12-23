@@ -1,0 +1,40 @@
+EhsanTrader — one live website (Office PC)
+
+The website, MySQL, and the desktop FBR app all stay on the Office PC.
+The live site is served by Waitress (not Django runserver).
+GitHub stores PROGRAM CODE only. It never stores invoices, customers, or .env.
+
+Office PC (live)
+  https://ehsantraders.tail6aac36.ts.net/
+  http://127.0.0.1:8000/custom-admin/
+
+------------------------------------------------------------
+First time on Office PC
+------------------------------------------------------------
+1. Double-click enable_portal_autostart.bat
+2. Django will start about 1–2 minutes after you sign in to Windows
+   (gives MySQL/Laragon time to start).
+3. To turn this off: disable_portal_autostart.bat
+
+------------------------------------------------------------
+SourceTree — Home laptop (write code)
+------------------------------------------------------------
+1. Pull (get Office changes first)
+2. Make your code changes
+3. Commit
+4. Push to origin/master
+5. Do NOT commit .env, *.db, mysql_backups, or venv
+
+------------------------------------------------------------
+SourceTree — Office PC after a Home push (go live)
+------------------------------------------------------------
+1. Pull in SourceTree  OR  double-click update_live.bat
+   update_live.bat is safer: it backs up MySQL, then pulls, then restarts Django.
+2. Existing database records are never deleted by git pull.
+
+------------------------------------------------------------
+Do not use
+------------------------------------------------------------
+- sync_to_github.bat  (it pulls the wrong branch and can hide Home changes)
+- A second “production” copy of Django or MySQL
+- Copying fbr_invoices.db through Git or WhatsApp as the live database

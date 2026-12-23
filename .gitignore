@@ -28,6 +28,7 @@ browser_profile/
 updates/
 backups/
 customer_portal/mysql_backups/
+customer_portal/staticfiles/
 *.zip
 *.json
 !version.json
