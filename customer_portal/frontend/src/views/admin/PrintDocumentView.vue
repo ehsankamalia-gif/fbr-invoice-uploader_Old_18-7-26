@@ -1,19 +1,146 @@
 <script setup>
-import { ref } from 'vue';
-import { lookupPrintDocument } from '../../api/parity';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { listPrintDocumentChassis, lookupPrintDocument } from '../../api/parity';
 import { formatMoney } from '../../utils/format';
 
 const chassis = ref('');
 const result = ref(null);
 const error = ref('');
 const loading = ref(false);
+const chassisOptions = ref([]);
+const listLoading = ref(false);
+const listError = ref('');
+const menuOpen = ref(false);
+const highlight = ref(0);
+const inputEl = ref(null);
+const listEl = ref(null);
+const menuPos = ref({ top: 0, left: 0, width: 320 });
+
+const filteredChassis = computed(() => {
+  const query = chassis.value.trim().toUpperCase();
+  return chassisOptions.value.filter((value) => !query || value.includes(query));
+});
+
+async function loadChassisOptions() {
+  listLoading.value = true;
+  listError.value = '';
+  try {
+    const data = await listPrintDocumentChassis();
+    chassisOptions.value = (data.chassis || []).map((value) => String(value || '').trim().toUpperCase()).filter(Boolean);
+  } catch (e) {
+    chassisOptions.value = [];
+    listError.value = e?.response?.data?.detail || 'Could not load chassis suggestions.';
+  } finally {
+    listLoading.value = false;
+  }
+}
+
+function positionMenu() {
+  const el = inputEl.value;
+  if (!el) return;
+  const rect = el.getBoundingClientRect();
+  const width = Math.max(rect.width, 280);
+  let left = rect.left;
+  if (left + width > window.innerWidth - 8) {
+    left = Math.max(8, window.innerWidth - width - 8);
+  }
+  menuPos.value = {
+    top: rect.bottom + 4,
+    left,
+    width,
+  };
+}
+
+function openMenu() {
+  menuOpen.value = true;
+  highlight.value = filteredChassis.value.length ? 0 : -1;
+  nextTick(() => {
+    positionMenu();
+    scrollHighlightIntoView();
+  });
+}
+
+function closeMenu() {
+  menuOpen.value = false;
+  highlight.value = -1;
+}
+
+function scrollHighlightIntoView() {
+  nextTick(() => {
+    const list = listEl.value;
+    if (!list || highlight.value < 0) return;
+    list.children[highlight.value]?.scrollIntoView?.({ block: 'nearest' });
+  });
+}
+
+function onChassisInput() {
+  chassis.value = (chassis.value || '').toUpperCase();
+  openMenu();
+}
+
+function onChassisFocus() {
+  openMenu();
+}
+
+function onChassisBlur() {
+  window.setTimeout(() => closeMenu(), 150);
+}
+
+function selectChassis(value) {
+  chassis.value = value;
+  closeMenu();
+}
+
+function onChassisKeydown(event) {
+  const options = filteredChassis.value;
+  if (event.key === 'ArrowDown') {
+    event.preventDefault();
+    if (!menuOpen.value) {
+      openMenu();
+      return;
+    }
+    if (!options.length) return;
+    highlight.value = Math.min(Math.max(highlight.value, -1) + 1, options.length - 1);
+    scrollHighlightIntoView();
+  } else if (event.key === 'ArrowUp') {
+    event.preventDefault();
+    if (!menuOpen.value) {
+      openMenu();
+      return;
+    }
+    if (!options.length) return;
+    highlight.value = Math.max(highlight.value - 1, 0);
+    scrollHighlightIntoView();
+  } else if (event.key === 'Enter') {
+    event.preventDefault();
+    if (menuOpen.value && chassis.value.trim() && highlight.value >= 0 && options[highlight.value]) {
+      selectChassis(options[highlight.value]);
+    } else {
+      closeMenu();
+    }
+    lookup();
+  } else if (event.key === 'Escape' && menuOpen.value) {
+    event.preventDefault();
+    closeMenu();
+  }
+}
+
+function onMenuReposition() {
+  if (menuOpen.value) positionMenu();
+}
 
 async function lookup() {
+  const value = chassis.value.trim();
+  if (!value) {
+    error.value = 'Please enter a chassis number.';
+    result.value = null;
+    return;
+  }
   error.value = '';
   result.value = null;
   loading.value = true;
   try {
-    result.value = await lookupPrintDocument(chassis.value.trim());
+    result.value = await lookupPrintDocument(value);
   } catch (e) {
     error.value = e?.response?.data?.detail || 'Lookup failed';
   } finally {
@@ -24,6 +151,17 @@ async function lookup() {
 function printPage() {
   window.print();
 }
+
+onMounted(async () => {
+  window.addEventListener('scroll', onMenuReposition, true);
+  window.addEventListener('resize', onMenuReposition);
+  await loadChassisOptions();
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener('scroll', onMenuReposition, true);
+  window.removeEventListener('resize', onMenuReposition);
+});
 </script>
 
 <template>
@@ -34,8 +172,20 @@ function printPage() {
     </div>
 
     <div class="bg-white rounded-xl p-6 card-shadow mb-6 flex flex-wrap gap-3">
-      <input v-model="chassis" @keyup.enter="lookup" type="text" placeholder="Chassis number"
-        class="px-4 py-2 border rounded-lg flex-1 min-w-[220px] uppercase" />
+      <div class="relative flex-1 min-w-[220px]">
+        <input
+          ref="inputEl"
+          v-model="chassis"
+          type="text"
+          placeholder="Chassis number"
+          autocomplete="off"
+          class="w-full px-4 py-2 border rounded-lg uppercase"
+          @input="onChassisInput"
+          @focus="onChassisFocus"
+          @blur="onChassisBlur"
+          @keydown="onChassisKeydown"
+        />
+      </div>
       <button @click="lookup" class="px-4 py-2 bg-blue-600 text-white rounded-lg" :disabled="loading">
         {{ loading ? 'Searching…' : 'Lookup' }}
       </button>
@@ -65,5 +215,33 @@ function printPage() {
         <div><dt class="text-gray-500">Total</dt><dd class="font-bold text-lg">{{ formatMoney(result.total) }}</dd></div>
       </dl>
     </div>
+
+    <Teleport to="body">
+      <ul
+        v-if="menuOpen && filteredChassis.length"
+        ref="listEl"
+        class="fixed z-[9999] bg-white border rounded-lg shadow-lg max-h-56 overflow-auto"
+        :style="{ top: `${menuPos.top}px`, left: `${menuPos.left}px`, width: `${menuPos.width}px` }"
+      >
+        <li v-for="(value, index) in filteredChassis" :key="value">
+          <button
+            type="button"
+            class="w-full text-left px-3 py-2 text-sm"
+            :class="index === highlight ? 'bg-blue-50' : 'hover:bg-blue-50'"
+            @mouseenter="highlight = index"
+            @mousedown.prevent="selectChassis(value)"
+          >
+            {{ value }}
+          </button>
+        </li>
+      </ul>
+      <p
+        v-else-if="menuOpen && !listLoading"
+        class="fixed z-[9999] bg-white border rounded-lg shadow-lg px-3 py-2 text-sm text-gray-500"
+        :style="{ top: `${menuPos.top}px`, left: `${menuPos.left}px`, width: `${menuPos.width}px` }"
+      >
+        {{ listError || 'No FBR-uploaded chassis match.' }}
+      </p>
+    </Teleport>
   </div>
 </template>

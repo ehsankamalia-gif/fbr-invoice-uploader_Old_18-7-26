@@ -106,6 +106,7 @@ urlpatterns = [
     path('admin/quotations/<str:quotation_number>/', api_parity_views.quotation_detail_view, name='api_quotation_detail'),
 
     path('admin/sales-reports/', api_parity_views.sales_reports_view, name='api_sales_reports'),
+    path('admin/print-document/chassis/', api_parity_views.print_document_chassis_view, name='api_print_document_chassis'),
     path('admin/print-document/', api_parity_views.print_document_lookup_view, name='api_print_document'),
 
     path('admin/credit-sales/buyers/', api_credit_sale_views.credit_sale_buyers_view, name='api_credit_sale_buyers'),

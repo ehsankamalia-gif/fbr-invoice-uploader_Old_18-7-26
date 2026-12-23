@@ -778,6 +778,35 @@ def sales_reports_view(request):
     })
 
 
+def _fbr_uploaded_invoice_filter():
+    """Same rule as the desktop Print Document search: an FBR invoice number is set."""
+    return Q(invoice__fbr_invoice_number__isnull=False) & ~Q(invoice__fbr_invoice_number='')
+
+
+@api_view(['GET'])
+@permission_classes([HasPortalPermission('view_print_document')])
+def print_document_chassis_view(request):
+    """Chassis whose invoice was created and uploaded to the FBR portal."""
+    query = (request.GET.get('q') or '').strip()
+    items = (
+        InvoiceItem.objects
+        .filter(_fbr_uploaded_invoice_filter(), motorcycle__isnull=False)
+        .exclude(motorcycle__chassis_number__isnull=True)
+        .exclude(motorcycle__chassis_number='')
+    )
+    if query:
+        items = items.filter(motorcycle__chassis_number__icontains=query)
+    chassis = []
+    seen = set()
+    for value in items.order_by('motorcycle__chassis_number').values_list('motorcycle__chassis_number', flat=True):
+        text = (value or '').strip().upper()
+        if not text or text in seen:
+            continue
+        seen.add(text)
+        chassis.append(text)
+    return Response({'chassis': chassis})
+
+
 @api_view(['GET'])
 @permission_classes([HasPortalPermission('view_print_document')])
 def print_document_lookup_view(request):
