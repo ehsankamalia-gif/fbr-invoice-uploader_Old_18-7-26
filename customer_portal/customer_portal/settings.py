@@ -50,13 +50,20 @@ SECRET_KEY = _django_secret_key()
 # exposed tracebacks on any host.
 DEBUG = os.getenv('DJANGO_DEBUG', 'False') == 'True'
 
-# Remote LAN / Tailscale access (set PORTAL_REMOTE_HOST to change the IP).
+# Remote LAN / Tailscale / public IP access.
 PORTAL_REMOTE_HOST = (os.getenv("PORTAL_REMOTE_HOST") or "100.65.124.111").strip()
+PORTAL_PUBLIC_HOST = (os.getenv("PORTAL_PUBLIC_HOST") or "223.123.76.14").strip()
 PORTAL_BIND_PORT = (os.getenv("PORTAL_BIND_PORT") or "8000").strip()
+PORTAL_CLOUDFLARE_HOST = (
+    os.getenv("PORTAL_CLOUDFLARE_HOST") or "format-ser-projection-carter.trycloudflare.com"
+).strip()
+PORTAL_TAILSCALE_HOST = (
+    os.getenv("PORTAL_TAILSCALE_HOST") or "ehsantraders.tail6aac36.ts.net"
+).strip()
 
 _allowed = os.getenv(
     "DJANGO_ALLOWED_HOSTS",
-    f"localhost,127.0.0.1,0.0.0.0,{PORTAL_REMOTE_HOST}",
+    f"localhost,127.0.0.1,0.0.0.0,{PORTAL_REMOTE_HOST},{PORTAL_PUBLIC_HOST},{PORTAL_CLOUDFLARE_HOST},{PORTAL_TAILSCALE_HOST}",
 )
 ALLOWED_HOSTS = [host.strip() for host in _allowed.split(",") if host.strip()]
 
@@ -69,6 +76,12 @@ else:
         "http://127.0.0.1:8000",
         f"http://{PORTAL_REMOTE_HOST}:{PORTAL_BIND_PORT}",
         f"http://{PORTAL_REMOTE_HOST}",
+        f"http://{PORTAL_PUBLIC_HOST}:{PORTAL_BIND_PORT}",
+        f"http://{PORTAL_PUBLIC_HOST}",
+        f"https://{PORTAL_CLOUDFLARE_HOST}",
+        f"http://{PORTAL_CLOUDFLARE_HOST}",
+        f"https://{PORTAL_TAILSCALE_HOST}",
+        f"http://{PORTAL_TAILSCALE_HOST}",
     ]
 
 INSTALLED_APPS = [

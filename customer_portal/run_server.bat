@@ -12,6 +12,7 @@ call venv\Scripts\activate
 echo.
 echo Local:  http://127.0.0.1:8000
 echo Remote: http://100.65.124.111:8000
+echo Public: http://223.123.76.14:8000
 echo (Windows Firewall must allow inbound TCP 8000)
 echo.
 python manage.py runserver 0.0.0.0:8000
