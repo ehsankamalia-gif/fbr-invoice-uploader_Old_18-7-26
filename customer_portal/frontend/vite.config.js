@@ -15,7 +15,7 @@ export default defineConfig({
   },
   build: {
     outDir: '../static/spa',
-    emptyOutDir: true,
+    emptyOutDir: false,
     rollupOptions: {
       output: {
         entryFileNames: 'app.js',

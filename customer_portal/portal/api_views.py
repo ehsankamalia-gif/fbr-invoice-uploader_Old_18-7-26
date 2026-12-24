@@ -5,14 +5,18 @@ Read-only endpoints port the exact query/aggregation logic already used by
 the server-rendered views in views.py - see portal/views.py for the
 templates being replaced page-by-page (see the SPA rewrite plan)."""
 
+import datetime as dt
+
 from django.contrib.auth import authenticate, login as auth_login, logout as auth_login_out
 from django.db.models import Sum, Count, Q
+from django.utils import timezone
 from rest_framework.decorators import api_view, authentication_classes, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from .api_auth import CustomerPrincipal, CustomerSessionAuthentication
 from .api_permissions import IsCustomer, IsStaffMember, HasPortalPermission
+from .db_utils import refresh_pk_after_insert
 from .credit_customer_query import customers_with_credit_loans
 from .forms import LoginForm
 from .models import (
@@ -740,6 +744,106 @@ def _spare_ledger_base_queryset():
     return SpareLedgerTransaction.objects.filter(
         Q(description__isnull=True) | ~Q(description__startswith='Advance Booking -')
     )
+
+
+def _spare_month_key(day):
+    """Desktop cycle: 6th of the month through 5th of the next."""
+    if day.day >= 6:
+        return (day + dt.timedelta(days=30)).strftime('%Y-%m')
+    return day.strftime('%Y-%m')
+
+
+def _spare_closing_balance():
+    credits = 0.0
+    debits = 0.0
+    for tx in _spare_ledger_base_queryset():
+        amount = float(tx.amount or 0)
+        if tx.trans_type == 'CREDIT':
+            credits += amount
+        else:
+            debits += amount
+    return credits - debits
+
+
+def _spare_recent_rows(limit=8):
+    rows = []
+    for tx in _spare_ledger_base_queryset().order_by('-timestamp', '-id')[:limit]:
+        rows.append({
+            'id': tx.id,
+            'timestamp': tx.timestamp,
+            'trans_type': tx.trans_type,
+            'amount': float(tx.amount or 0),
+            'cash_type': tx.cash_type,
+            'cash_type_display': tx.get_cash_type_display() if tx.trans_type == 'CREDIT' else 'Spare Part Order',
+            'reference_number': tx.reference_number or '',
+            'description': tx.description or '',
+            'month_key': tx.month_key or '',
+        })
+    return rows
+
+
+@api_view(['GET', 'POST'])
+@permission_classes([HasPortalPermission('view_spare_ledger')])
+def admin_spare_ledger_entry_view(request):
+    """Fast spare-parts amount entry (desktop spare ledger add-transaction)."""
+    if request.method == 'GET':
+        return Response({
+            'balance': _spare_closing_balance(),
+            'recent': _spare_recent_rows(),
+            'today': timezone.localdate().isoformat(),
+        })
+
+    data = request.data or {}
+    trans_type = (data.get('trans_type') or '').strip().upper()
+    if trans_type not in (SpareLedgerTransaction.CREDIT, SpareLedgerTransaction.DEBIT):
+        return Response({'detail': 'Choose Money In (Credit) or Spare Order (Debit).'}, status=400)
+    try:
+        amount = float(data.get('amount') or 0)
+    except (TypeError, ValueError):
+        return Response({'detail': 'Enter a valid amount.'}, status=400)
+    if amount <= 0:
+        return Response({'detail': 'Amount must be greater than zero.'}, status=400)
+
+    if trans_type == SpareLedgerTransaction.CREDIT:
+        cash_type = (data.get('cash_type') or SpareLedgerTransaction.HARD_CASH).strip().upper()
+        if cash_type not in (SpareLedgerTransaction.HARD_CASH, SpareLedgerTransaction.BANK):
+            cash_type = SpareLedgerTransaction.HARD_CASH
+    else:
+        cash_type = SpareLedgerTransaction.HARD_CASH
+
+    try:
+        day = dt.date.fromisoformat(str(data.get('txn_date') or timezone.localdate())[:10])
+    except ValueError:
+        return Response({'detail': 'Enter a valid date.'}, status=400)
+
+    now = timezone.localtime()
+    if day == now.date():
+        stamp = now.replace(microsecond=0)
+    else:
+        stamp = timezone.make_aware(dt.datetime.combine(day, dt.time(12, 0)))
+
+    txn = SpareLedgerTransaction(
+        timestamp=stamp,
+        trans_type=trans_type,
+        amount=amount,
+        cash_type=cash_type,
+        reference_number=(data.get('reference_number') or '').strip()[:50] or None,
+        description=(data.get('description') or '').strip()[:255] or None,
+        month_key=_spare_month_key(day),
+    )
+    txn.save()
+    refresh_pk_after_insert(txn)
+
+    return Response({
+        'id': txn.id,
+        'message': (
+            f"Recorded spare order of Rs. {amount:,.2f}."
+            if trans_type == SpareLedgerTransaction.DEBIT
+            else f"Recorded Rs. {amount:,.2f} in."
+        ),
+        'balance': _spare_closing_balance(),
+        'recent': _spare_recent_rows(),
+    }, status=201)
 
 
 @api_view(['GET'])

@@ -109,6 +109,7 @@ const defaultMainItems = [
   {
     type: 'group', label: 'Spare Parts', icon: 'fas fa-wrench', openKey: 'spare',
     children: [
+      { perm: 'view_spare_ledger', label: 'Enter Amount', icon: 'fas fa-rupee-sign', routeName: 'admin-spare-entry' },
       { perm: 'view_spare_ledger', label: 'Transactions', icon: 'fas fa-exchange-alt', routeName: 'admin-spare-ledger-transactions' },
       { perm: 'view_spare_ledger', label: 'Monthly Report', icon: 'fas fa-calendar-alt', routeName: 'admin-spare-ledger-monthly-report' },
       { perm: 'view_spare_ledger', label: 'Monthly Summary', icon: 'fas fa-list-alt', routeName: 'admin-spare-ledger-monthly-summary' },
@@ -135,7 +136,7 @@ const defaultMainItems = [
 ];
 
 // Bump when default menu grouping changes so saved drag order does not hide the update.
-const ORDER_KEY = 'admin_sidebar_order_v4';
+const ORDER_KEY = 'admin_sidebar_order_v6';
 
 function readOrder() {
   try {

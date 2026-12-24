@@ -56,6 +56,10 @@ function onPageSizeChange(nextSize) {
   load(1);
 }
 
+function rowSerial(index) {
+  return (page.value - 1) * pageSize.value + index + 1;
+}
+
 onMounted(() => load(1));
 onUnmounted(() => window.clearTimeout(searchTimer));
 </script>
@@ -97,6 +101,7 @@ onUnmounted(() => window.clearTimeout(searchTimer));
         <table class="w-full">
           <thead>
             <tr class="border-b">
+              <th class="text-left py-3 px-3 text-sm text-gray-600">Sr.</th>
               <th class="text-left py-3 px-3 text-sm text-gray-600">Date</th>
               <th class="text-left py-3 px-3 text-sm text-gray-600">Invoice #</th>
               <th class="text-left py-3 px-3 text-sm text-gray-600">FBR #</th>
@@ -107,7 +112,8 @@ onUnmounted(() => window.clearTimeout(searchTimer));
             </tr>
           </thead>
           <tbody>
-            <tr v-for="inv in invoices" :key="inv.id" class="border-b hover:bg-gray-50">
+            <tr v-for="(inv, index) in invoices" :key="inv.id" class="border-b hover:bg-gray-50">
+              <td class="py-3 px-3 text-sm text-gray-500">{{ rowSerial(index) }}</td>
               <td class="py-3 px-3 text-sm">{{ inv.datetime ? String(inv.datetime).slice(0, 16).replace('T', ' ') : '—' }}</td>
               <td class="py-3 px-3 font-semibold">{{ inv.invoice_number }}</td>
               <td class="py-3 px-3 text-sm">{{ inv.fbr_invoice_number || 'Not synced' }}</td>
@@ -124,7 +130,7 @@ onUnmounted(() => window.clearTimeout(searchTimer));
               </td>
             </tr>
             <tr v-if="!invoices.length">
-              <td colspan="7" class="py-10 text-center text-gray-500">No invoices match</td>
+              <td colspan="8" class="py-10 text-center text-gray-500">No invoices match</td>
             </tr>
           </tbody>
         </table>

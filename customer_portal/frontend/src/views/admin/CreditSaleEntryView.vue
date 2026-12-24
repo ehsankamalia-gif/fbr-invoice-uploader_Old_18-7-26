@@ -213,6 +213,14 @@ async function loadStockChassis() {
   }
 }
 
+function looksLikeStockChassis(value) {
+  const text = String(value || '').trim().toUpperCase();
+  if (text.length < 4 || /\s/.test(text)) return false;
+  if (/^\d{1,2}[-/]([A-Z]{3,9}|\d{1,2})[-/]\d{2,4}$/.test(text)) return false;
+  if (/(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|SEPT|OCT|NOV|DEC)/.test(text)) return false;
+  return /[A-Z]/.test(text) && /\d/.test(text);
+}
+
 /** In-stock chassis still free for this row (hides ones already picked on other rows). */
 function chassisOptionsFor(item) {
   if (!item) return [];
@@ -224,6 +232,7 @@ function chassisOptionsFor(item) {
   const q = (item.filterQuery || '').trim().toUpperCase();
   return stockChassis.value.filter((hit) => {
     const chassis = (hit.chassis || '').toUpperCase();
+    if (!looksLikeStockChassis(chassis)) return false;
     if (taken.has(chassis)) return false;
     if (!q) return true;
     return chassis.includes(q);

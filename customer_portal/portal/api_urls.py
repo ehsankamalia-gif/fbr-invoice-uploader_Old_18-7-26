@@ -33,6 +33,7 @@ urlpatterns = [
     path('admin/spare-ledger/transactions/', api_views.admin_spare_ledger_transactions_view, name='api_admin_spare_ledger_transactions'),
     path('admin/spare-ledger/monthly-report/', api_views.admin_spare_ledger_monthly_report_view, name='api_admin_spare_ledger_monthly_report'),
     path('admin/spare-ledger/monthly-summary/', api_views.admin_spare_ledger_monthly_summary_view, name='api_admin_spare_ledger_monthly_summary'),
+    path('admin/spare-ledger/entry/', api_views.admin_spare_ledger_entry_view, name='api_admin_spare_ledger_entry'),
 
     # --- Phase 3: admin CRUD ("Manage Data") ---
     path('admin/options/customers/', api_crud_views.customer_options_view, name='api_customer_options'),

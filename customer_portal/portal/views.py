@@ -166,3 +166,10 @@ def export_payments_csv(request):
         ])
 
     return response
+
+
+@staff_required('view_spare_ledger')
+def spare_entry_view(request):
+    """Keep the current Vue admin sidebar. The form is drawn by spare-entry.js."""
+    from .spa_views import spa_shell_view
+    return spa_shell_view(request)

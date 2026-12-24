@@ -85,6 +85,10 @@ function onPageSizeChange(nextSize) {
   load(1);
 }
 
+function rowSerial(index) {
+  return (page.value - 1) * pageSize.value + index + 1;
+}
+
 function openInvoices(customer) {
   router.push({ name: 'admin-manage-customer-invoices', params: { id: customer.id } });
 }
@@ -180,6 +184,7 @@ onUnmounted(() => window.clearTimeout(debounceHandle));
         <table class="w-full">
           <thead>
             <tr class="border-b border-gray-200">
+              <th class="text-left py-4 px-4 text-sm font-semibold text-gray-600">Sr.</th>
               <th class="text-left py-4 px-4 text-sm font-semibold text-gray-600">ID</th>
               <th class="text-left py-4 px-4 text-sm font-semibold text-gray-600">Name</th>
               <th class="text-left py-4 px-4 text-sm font-semibold text-gray-600">CNIC</th>
@@ -192,12 +197,13 @@ onUnmounted(() => window.clearTimeout(debounceHandle));
           </thead>
           <tbody>
             <tr
-              v-for="customer in customers"
+              v-for="(customer, index) in customers"
               :key="customer.id"
               class="border-b border-gray-100 hover:bg-blue-50 cursor-pointer"
               title="View invoices"
               @click="openInvoices(customer)"
             >
+              <td class="py-4 px-4 text-sm text-gray-500">{{ rowSerial(index) }}</td>
               <td class="py-4 px-4 text-sm text-gray-800">{{ customer.id }}</td>
               <td class="py-4 px-4 text-sm font-semibold text-gray-800">{{ customer.name }}</td>
               <td class="py-4 px-4 text-sm text-gray-600">{{ customer.cnic }}</td>
@@ -227,7 +233,7 @@ onUnmounted(() => window.clearTimeout(debounceHandle));
               </td>
             </tr>
             <tr v-if="!customers.length">
-              <td colspan="8" class="py-12 text-center text-gray-500">
+              <td colspan="9" class="py-12 text-center text-gray-500">
                 <i class="fas fa-address-book fa-3x mb-3 text-gray-300"></i>
                 <p class="text-lg">No customers found</p>
               </td>

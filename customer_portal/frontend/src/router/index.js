@@ -27,6 +27,7 @@ import CombinedLedgerView from '../views/admin/CombinedLedgerView.vue';
 import SpareLedgerTransactionsView from '../views/admin/SpareLedgerTransactionsView.vue';
 import SpareLedgerMonthlyReportView from '../views/admin/SpareLedgerMonthlyReportView.vue';
 import SpareLedgerMonthlySummaryView from '../views/admin/SpareLedgerMonthlySummaryView.vue';
+import SpareEntryView from '../views/admin/SpareEntryView.vue';
 
 import ManageCustomersView from '../views/admin/ManageCustomersView.vue';
 import CustomerFormView from '../views/admin/CustomerFormView.vue';
@@ -76,6 +77,7 @@ const routes = [
   { path: '/custom-admin/login', name: 'admin-login', component: AdminLoginView, meta: { area: 'admin' } },
   {
     path: '/custom-admin',
+    name: 'admin-layout',
     component: AdminLayout,
     meta: { area: 'admin', requiresAuth: true },
     children: [
@@ -94,6 +96,7 @@ const routes = [
       { path: 'finance-credit-ledger', name: 'admin-finance-credit-ledger', component: FinanceCreditLedgerView, meta: { perm: 'view_finance_credit_ledger' } },
       { path: 'combined-credit-ledger', name: 'admin-combined-ledger', component: CombinedLedgerView, meta: { perm: 'view_combined_ledger' } },
       { path: 'spare-ledger-transactions', name: 'admin-spare-ledger-transactions', component: SpareLedgerTransactionsView, meta: { perm: 'view_spare_ledger' } },
+      { path: 'spare-entry', name: 'admin-spare-entry', component: SpareEntryView, meta: { perm: 'view_spare_ledger' } },
       { path: 'spare-ledger-monthly-report', name: 'admin-spare-ledger-monthly-report', component: SpareLedgerMonthlyReportView, meta: { perm: 'view_spare_ledger' } },
       { path: 'spare-ledger-monthly-summary', name: 'admin-spare-ledger-monthly-summary', component: SpareLedgerMonthlySummaryView, meta: { perm: 'view_spare_ledger' } },
 

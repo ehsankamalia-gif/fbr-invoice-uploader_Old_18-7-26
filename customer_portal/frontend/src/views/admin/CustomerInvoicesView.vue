@@ -64,6 +64,10 @@ function onPageSizeChange(nextSize) {
   load(1);
 }
 
+function rowSerial(index) {
+  return (page.value - 1) * pageSize.value + index + 1;
+}
+
 watch(customerId, () => {
   page.value = 1;
   invoices.value = [];
@@ -136,6 +140,7 @@ watch(customerId, () => {
           <table class="w-full">
             <thead>
               <tr class="border-b border-gray-200">
+                <th class="text-left py-4 px-4 text-sm font-semibold text-gray-600">Sr.</th>
                 <th class="text-left py-4 px-4 text-sm font-semibold text-gray-600">Date</th>
                 <th class="text-left py-4 px-4 text-sm font-semibold text-gray-600">Invoice #</th>
                 <th class="text-left py-4 px-4 text-sm font-semibold text-gray-600">Chassis</th>
@@ -146,7 +151,8 @@ watch(customerId, () => {
               </tr>
             </thead>
             <tbody>
-              <tr v-for="inv in invoices" :key="inv.id" class="border-b border-gray-100 hover:bg-gray-50">
+              <tr v-for="(inv, index) in invoices" :key="inv.id" class="border-b border-gray-100 hover:bg-gray-50">
+                <td class="py-4 px-4 text-sm text-gray-500">{{ rowSerial(index) }}</td>
                 <td class="py-4 px-4 text-sm text-gray-600">{{ invoiceDate(inv.datetime) }}</td>
                 <td class="py-4 px-4 text-sm font-semibold text-gray-800">{{ inv.invoice_number }}</td>
                 <td class="py-4 px-4 text-sm text-gray-600">{{ inv.chassis || '—' }}</td>
@@ -161,7 +167,7 @@ watch(customerId, () => {
                 <td class="py-4 px-4 text-sm text-gray-600">{{ inv.fbr_invoice_number || 'Not synced' }}</td>
               </tr>
               <tr v-if="!invoices.length">
-                <td colspan="7" class="py-12 text-center text-gray-500">
+                <td colspan="8" class="py-12 text-center text-gray-500">
                   <i class="fas fa-file-invoice fa-3x mb-3 text-gray-300"></i>
                   <p class="text-lg">No invoices are attached to this customer</p>
                 </td>

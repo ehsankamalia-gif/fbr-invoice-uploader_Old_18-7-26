@@ -17,3 +17,5 @@ export const getSpareLedgerTransactions = (params) =>
   api.get('admin/spare-ledger/transactions/', { params }).then((r) => r.data);
 export const getSpareLedgerMonthlyReport = () => api.get('admin/spare-ledger/monthly-report/').then((r) => r.data);
 export const getSpareLedgerMonthlySummary = () => api.get('admin/spare-ledger/monthly-summary/').then((r) => r.data);
+export const getSpareLedgerEntry = () => api.get('admin/spare-ledger/entry/').then((r) => r.data);
+export const createSpareLedgerEntry = (data) => api.post('admin/spare-ledger/entry/', data).then((r) => r.data);

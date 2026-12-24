@@ -15,6 +15,7 @@ from django.utils import timezone
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
+from . import invoice_service
 from .api_permissions import HasAnyPortalPermission
 from .db_utils import refresh_pk_after_insert
 from .models import (
@@ -148,6 +149,7 @@ def credit_sale_chassis_view(request):
     bikes = [
         bike for bike in bikes_qs
         if (bike.chassis_number or '').strip().upper() not in sold
+        and invoice_service.looks_like_stock_chassis(bike.chassis_number)
     ]
     if query:
         bikes = bikes[:50]
@@ -382,6 +384,11 @@ def credit_sale_create_view(request):
         chassis = (raw.get('chassis_number') or '').strip().upper()
         if not chassis:
             continue
+        if not invoice_service.looks_like_stock_chassis(chassis):
+            return Response(
+                {'detail': f'{chassis} is not a valid chassis number. Date values cannot be sold.'},
+                status=400,
+            )
         if chassis in seen:
             return Response({'detail': f'Chassis {chassis} is listed more than once.'}, status=400)
         seen.add(chassis)
