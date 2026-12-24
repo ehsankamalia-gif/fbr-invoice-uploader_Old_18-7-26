@@ -6,6 +6,7 @@ import StatusBadge from '../../components/ui/StatusBadge.vue';
 import LoadingSpinner from '../../components/ui/LoadingSpinner.vue';
 
 const loading = ref(true);
+const error = ref('');
 const activeLoans = ref([]);
 const closedLoans = ref([]);
 const totalOutstanding = ref(0);
@@ -20,12 +21,18 @@ function fmtDate(d) {
 }
 
 onMounted(async () => {
-  const data = await getDashboard();
-  activeLoans.value = data.active_loans;
-  closedLoans.value = data.closed_loans;
-  totalOutstanding.value = data.total_outstanding;
-  totalPaid.value = data.total_paid;
-  loading.value = false;
+  error.value = '';
+  try {
+    const data = await getDashboard();
+    activeLoans.value = data.active_loans || [];
+    closedLoans.value = data.closed_loans || [];
+    totalOutstanding.value = data.total_outstanding || 0;
+    totalPaid.value = data.total_paid || 0;
+  } catch (e) {
+    error.value = e.response?.data?.detail || 'Could not load your dashboard.';
+  } finally {
+    loading.value = false;
+  }
 });
 </script>
 
@@ -39,6 +46,7 @@ onMounted(async () => {
     </div>
 
     <LoadingSpinner v-if="loading" />
+    <p v-else-if="error" class="mb-4 p-4 bg-red-50 text-red-700 rounded-lg">{{ error }}</p>
 
     <template v-else>
       <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">

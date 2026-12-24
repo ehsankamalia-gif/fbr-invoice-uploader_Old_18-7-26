@@ -11,7 +11,7 @@ from rest_framework.decorators import api_view, authentication_classes, permissi
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from .api_auth import CustomerPrincipal
+from .api_auth import CustomerPrincipal, CustomerSessionAuthentication
 from .api_permissions import IsCustomer, IsStaffMember, HasPortalPermission
 from .credit_customer_query import customers_with_credit_loans
 from .forms import LoginForm
@@ -58,19 +58,49 @@ def _user_payload(user):
     }
 
 
+def _session_customer(request):
+    customer_id = request.session.get('customer_id')
+    if not customer_id:
+        return None
+    return Customer.objects.filter(id=customer_id, is_deleted=False).first()
+
+
+def _session_staff(request):
+    user = request.user
+    if isinstance(user, CustomerPrincipal):
+        # Customer authentication may have replaced request.user. Read the
+        # staff login from the Django session instead.
+        user_id = request.session.get('_auth_user_id')
+        if not user_id:
+            return None
+        from django.contrib.auth import get_user_model
+        user = get_user_model().objects.filter(pk=user_id, is_active=True, is_staff=True).first()
+    if getattr(user, 'is_authenticated', False) and getattr(user, 'is_staff', False):
+        return user
+    return None
+
+
 @api_view(['GET'])
 @permission_classes([AllowAny])
 def session_view(request):
     """'Who am I' - shared by both the customer portal and the admin app."""
-    user = request.user
+    area = (request.GET.get('area') or '').strip().lower()
+    customer = _session_customer(request)
+    staff = _session_staff(request)
 
-    if isinstance(user, CustomerPrincipal):
-        return Response({'role': 'customer', 'customer': _customer_payload(user.customer)})
-
-    if getattr(user, 'is_authenticated', False) and user.is_staff:
-        payload = _user_payload(user)
+    if area == 'customer' and customer:
+        return Response({'role': 'customer', 'customer': _customer_payload(customer)})
+    if area == 'admin' and staff:
+        payload = _user_payload(staff)
         return Response({'role': payload['role'], 'user': payload})
 
+    if customer and not staff:
+        return Response({'role': 'customer', 'customer': _customer_payload(customer)})
+    if staff:
+        payload = _user_payload(staff)
+        return Response({'role': payload['role'], 'user': payload})
+    if customer:
+        return Response({'role': 'customer', 'customer': _customer_payload(customer)})
     return Response({'role': 'anonymous'})
 
 
@@ -82,6 +112,11 @@ def customer_login_view(request):
         return Response({'errors': form.errors}, status=400)
 
     customer = form.cleaned_data['customer']
+    # Staff and customer portals share one browser session. A leftover staff
+    # login makes DRF authenticate the admin user first, so customer APIs
+    # return 403 and the dashboard never leaves its loading spinner.
+    if getattr(request.user, 'is_authenticated', False):
+        auth_login_out(request)
     request.session['customer_id'] = customer.id
     request.session['customer_name'] = customer.name
     request.session['customer_type'] = customer.type
@@ -89,6 +124,7 @@ def customer_login_view(request):
 
 
 @api_view(['POST'])
+@authentication_classes([CustomerSessionAuthentication])
 @permission_classes([IsCustomer])
 def customer_logout_view(request):
     request.session.flush()
@@ -107,6 +143,8 @@ def staff_login_view(request):
     if not user.is_staff:
         return Response({'errors': {'__all__': ['This login is for staff and admin accounts only.']}}, status=400)
 
+    for key in ('customer_id', 'customer_name', 'customer_type'):
+        request.session.pop(key, None)
     auth_login(request, user)
     return Response({'user': _user_payload(user)})
 
@@ -121,6 +159,7 @@ def staff_logout_view(request):
 # --- Customer portal ---------------------------------------------------------
 
 @api_view(['GET'])
+@authentication_classes([CustomerSessionAuthentication])
 @permission_classes([IsCustomer])
 def customer_dashboard_view(request):
     customer = request.user.customer
@@ -192,6 +231,7 @@ def customer_dashboard_view(request):
 
 
 @api_view(['GET'])
+@authentication_classes([CustomerSessionAuthentication])
 @permission_classes([IsCustomer])
 def customer_loan_detail_view(request, loan_type, loan_id):
     customer_id = request.user.customer.id
@@ -286,6 +326,7 @@ def customer_loan_detail_view(request, loan_type, loan_id):
 
 
 @api_view(['GET'])
+@authentication_classes([CustomerSessionAuthentication])
 @permission_classes([IsCustomer])
 def customer_payments_view(request):
     customer_id = request.user.customer.id
@@ -305,12 +346,14 @@ def customer_payments_view(request):
 
 
 @api_view(['GET'])
+@authentication_classes([CustomerSessionAuthentication])
 @permission_classes([IsCustomer])
 def customer_profile_view(request):
     return Response({'customer': _customer_payload(request.user.customer)})
 
 
 @api_view(['GET'])
+@authentication_classes([CustomerSessionAuthentication])
 @permission_classes([IsCustomer])
 def customer_running_ledger_view(request):
     customer_id = request.user.customer.id

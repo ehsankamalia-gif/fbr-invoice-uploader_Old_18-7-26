@@ -4,6 +4,7 @@ import { getRunningLedger } from '../../api/customer';
 import LoadingSpinner from '../../components/ui/LoadingSpinner.vue';
 
 const loading = ref(true);
+const error = ref('');
 const entries = ref([]);
 const totalPaid = ref(0);
 
@@ -15,10 +16,16 @@ function fmtDate(d) {
 }
 
 onMounted(async () => {
-  const data = await getRunningLedger();
-  entries.value = data.ledger_with_balance;
-  totalPaid.value = data.total_paid;
-  loading.value = false;
+  error.value = '';
+  try {
+    const data = await getRunningLedger();
+    entries.value = data.ledger_with_balance || [];
+    totalPaid.value = data.total_paid || 0;
+  } catch (e) {
+    error.value = e.response?.data?.detail || 'Could not load your ledger.';
+  } finally {
+    loading.value = false;
+  }
 });
 </script>
 
@@ -32,6 +39,7 @@ onMounted(async () => {
     </div>
 
     <LoadingSpinner v-if="loading" />
+    <p v-else-if="error" class="mb-4 p-4 bg-red-50 text-red-700 rounded-lg">{{ error }}</p>
 
     <div v-else-if="entries.length" class="bg-white rounded-xl card-shadow">
       <div class="overflow-x-auto">

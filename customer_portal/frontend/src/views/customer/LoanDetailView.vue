@@ -6,6 +6,7 @@ import LoadingSpinner from '../../components/ui/LoadingSpinner.vue';
 
 const route = useRoute();
 const loading = ref(true);
+const error = ref('');
 const data = ref(null);
 
 function fmt(n) {
@@ -17,8 +18,14 @@ function fmtDate(d) {
 }
 
 onMounted(async () => {
-  data.value = await getLoanDetail(route.params.loanType, route.params.loanId);
-  loading.value = false;
+  error.value = '';
+  try {
+    data.value = await getLoanDetail(route.params.loanType, route.params.loanId);
+  } catch (e) {
+    error.value = e.response?.data?.detail || 'Could not load this loan.';
+  } finally {
+    loading.value = false;
+  }
 });
 </script>
 
@@ -42,6 +49,7 @@ onMounted(async () => {
     </div>
 
     <LoadingSpinner v-if="loading" />
+    <p v-else-if="error" class="mb-4 p-4 bg-red-50 text-red-700 rounded-lg">{{ error }}</p>
 
     <template v-else-if="data">
       <div class="bg-white rounded-xl p-6 card-shadow mb-6">

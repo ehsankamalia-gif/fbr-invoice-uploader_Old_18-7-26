@@ -4,6 +4,7 @@ import { getProfile } from '../../api/customer';
 import LoadingSpinner from '../../components/ui/LoadingSpinner.vue';
 
 const loading = ref(true);
+const error = ref('');
 const customer = ref(null);
 
 function fmtDate(d) {
@@ -11,9 +12,15 @@ function fmtDate(d) {
 }
 
 onMounted(async () => {
-  const data = await getProfile();
-  customer.value = data.customer;
-  loading.value = false;
+  error.value = '';
+  try {
+    const data = await getProfile();
+    customer.value = data.customer;
+  } catch (e) {
+    error.value = e.response?.data?.detail || 'Could not load your profile.';
+  } finally {
+    loading.value = false;
+  }
 });
 </script>
 
@@ -27,6 +34,7 @@ onMounted(async () => {
     </div>
 
     <LoadingSpinner v-if="loading" />
+    <p v-else-if="error" class="mb-4 p-4 bg-red-50 text-red-700 rounded-lg">{{ error }}</p>
 
     <div v-else-if="customer" class="grid grid-cols-1 lg:grid-cols-3 gap-8">
       <div class="lg:col-span-1">

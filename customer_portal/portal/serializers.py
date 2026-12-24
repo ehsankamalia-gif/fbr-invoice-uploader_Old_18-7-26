@@ -37,6 +37,13 @@ class CustomerSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'is_deleted']
 
 
+class CustomerListSerializer(CustomerSerializer):
+    invoice_count = serializers.IntegerField(read_only=True)
+
+    class Meta(CustomerSerializer.Meta):
+        fields = CustomerSerializer.Meta.fields + ['invoice_count']
+
+
 class ProductModelSerializer(serializers.ModelSerializer):
     class Meta:
         model = ProductModel

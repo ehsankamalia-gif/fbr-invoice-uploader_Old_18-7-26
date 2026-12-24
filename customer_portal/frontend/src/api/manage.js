@@ -5,8 +5,16 @@ export const getCustomerOptions = () => api.get('admin/options/customers/').then
 export const getFinanceSaleOptions = () => api.get('admin/options/finance-sales/').then((r) => r.data);
 
 // Customers
-export const listManageCustomers = (search) =>
-  api.get('admin/manage/customers/', { params: search ? { search } : {} }).then((r) => r.data);
+export const listManageCustomers = ({ search, type, status, page = 1, pageSize = 25 } = {}) =>
+  api.get('admin/manage/customers/', {
+    params: {
+      search: search || undefined,
+      type: type || undefined,
+      status: status || undefined,
+      page,
+      page_size: pageSize,
+    },
+  }).then((r) => r.data);
 export const getManageCustomer = (id) => api.get(`admin/manage/customers/${id}/`).then((r) => r.data);
 export const createManageCustomer = (data) => api.post('admin/manage/customers/', data).then((r) => r.data);
 export const updateManageCustomer = (id, data) => api.put(`admin/manage/customers/${id}/`, data).then((r) => r.data);

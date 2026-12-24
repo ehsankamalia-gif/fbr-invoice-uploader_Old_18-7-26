@@ -1,7 +1,8 @@
 import api from './client';
 
 export function fetchSession() {
-  return api.get('auth/session/').then((r) => r.data);
+  const area = window.location.pathname.startsWith('/custom-admin') ? 'admin' : 'customer';
+  return api.get('auth/session/', { params: { area } }).then((r) => r.data);
 }
 
 export function loginCustomer(phoneNumber, password) {

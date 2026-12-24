@@ -7,10 +7,11 @@ api_views.py (Inventory / Sales, ported in Phase 2) - only create/edit/delete
 are added here for those two, matching how their list pages already work."""
 
 from django.contrib.auth.hashers import make_password
-from django.db.models import Q, Sum
+from django.db.models import Count, Q, Sum
 from django.shortcuts import get_object_or_404
 from rest_framework import generics
 from rest_framework.decorators import api_view, permission_classes
+from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 
 from .api_permissions import HasAnyPortalPermission, HasPortalPermission, IsStaffMember
@@ -20,7 +21,7 @@ from .models import (
     FinanceInstallment, FinanceLedger, CustomerPortalAuth,
 )
 from .serializers import (
-    CustomerSerializer, ProductModelSerializer, MotorcycleSerializer,
+    CustomerSerializer, CustomerListSerializer, ProductModelSerializer, MotorcycleSerializer,
     FinanceCreditSaleSerializer, FinanceInstallmentSerializer, FinanceLedgerSerializer,
     CustomerPortalAuthSerializer,
 )
@@ -33,16 +34,59 @@ FK_DELETE_WARNING = (
 
 # --- Customers ---------------------------------------------------------
 
+class CustomerPagination(PageNumberPagination):
+    page_size = 25
+    page_size_query_param = 'page_size'
+    max_page_size = 100
+
+
 class CustomerListCreateView(generics.ListCreateAPIView):
     serializer_class = CustomerSerializer
     permission_classes = [HasAnyPortalPermission('manage_customers', 'manage_dealers')]
+    pagination_class = CustomerPagination
+
+    def get_serializer_class(self):
+        if self.request.method == 'GET':
+            return CustomerListSerializer
+        return CustomerSerializer
 
     def get_queryset(self):
-        qs = Customer.objects.all().order_by('-id')
-        search = self.request.query_params.get('search')
+        qs = Customer.objects.annotate(invoice_count=Count('invoice')).order_by('-id')
+        search = (self.request.query_params.get('search') or '').strip()
         if search:
-            qs = qs.filter(Q(name__icontains=search) | Q(cnic__icontains=search) | Q(phone__icontains=search))
+            qs = qs.filter(
+                Q(name__icontains=search)
+                | Q(cnic__icontains=search)
+                | Q(phone__icontains=search)
+                | Q(father_name__icontains=search)
+                | Q(address__icontains=search)
+                | Q(ntn__icontains=search)
+                | Q(business_name__icontains=search)
+            )
+        customer_type = (self.request.query_params.get('type') or '').strip().upper()
+        if customer_type in (Customer.INDIVIDUAL, Customer.DEALER):
+            qs = qs.filter(type=customer_type)
+        status = (self.request.query_params.get('status') or '').strip().lower()
+        if status == 'active':
+            qs = qs.filter(is_deleted=False)
+        elif status == 'deleted':
+            qs = qs.filter(is_deleted=True)
         return qs
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.filter_queryset(self.get_queryset())
+        summary = {
+            'total': queryset.count(),
+            'active': queryset.filter(is_deleted=False).count(),
+            'deleted': queryset.filter(is_deleted=True).count(),
+            'individual': queryset.filter(type=Customer.INDIVIDUAL).count(),
+            'dealer': queryset.filter(type=Customer.DEALER).count(),
+        }
+        page = self.paginate_queryset(queryset)
+        serializer = self.get_serializer(page, many=True)
+        response = self.get_paginated_response(serializer.data)
+        response.data['summary'] = summary
+        return response
 
     def perform_create(self, serializer):
         _refresh_pk_after_insert(serializer.save(is_deleted=False))
