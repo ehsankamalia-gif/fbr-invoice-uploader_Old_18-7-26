@@ -966,6 +966,8 @@ class FinanceInstallment(Base):
     sale_id = Column(Integer, ForeignKey("finance_credit_sales.id"), nullable=False, index=True)
     customer_id = Column(Integer, ForeignKey("customers.id"), nullable=False, index=True)
     paid_amount = Column(Float, nullable=False)
+    penalty_amount = Column(Float, default=0.0)
+    discount_amount = Column(Float, default=0.0)
     payment_date = Column(DateTime, default=dt.datetime.utcnow, index=True)
     payment_method = Column(String(50), default="Cash")
     reference_no = Column(String(50), nullable=True)

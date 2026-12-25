@@ -357,6 +357,8 @@ class FinanceInstallment(models.Model):
     sale = models.ForeignKey(FinanceCreditSale, on_delete=models.DO_NOTHING, db_column='sale_id')
     customer = models.ForeignKey(Customer, on_delete=models.DO_NOTHING, db_column='customer_id')
     paid_amount = models.FloatField()
+    penalty_amount = models.FloatField(default=0.0)
+    discount_amount = models.FloatField(default=0.0)
     payment_date = models.DateTimeField()
     payment_method = models.CharField(max_length=50, default='Cash')
     reference_no = models.CharField(max_length=50, null=True)

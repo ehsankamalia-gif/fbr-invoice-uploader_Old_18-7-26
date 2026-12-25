@@ -873,6 +873,7 @@ def admin_spare_ledger_transactions_view(request):
         amount = float(tx.amount or 0)
         running_balance += amount if tx.trans_type == 'CREDIT' else -amount
         rows.append({
+            'id': tx.id,
             'timestamp': tx.timestamp,
             'cash_type_display': tx.get_cash_type_display(),
             'reference_number': tx.reference_number,

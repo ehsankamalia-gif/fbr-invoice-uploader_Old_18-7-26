@@ -286,6 +286,19 @@ class CreditLedgerService:
         """Process a payment and update the ledger with progressive balance, penalty, and discount."""
         db = self._get_db()
         try:
+            amount = float(payment_data.get("amount") or 0)
+            penalty = float(payment_data.get("penalty_amount") or 0)
+            discount = float(payment_data.get("discount_amount") or 0)
+            entered = [value for value in (amount, penalty, discount) if value > 0]
+            if amount < 0 or penalty < 0 or discount < 0:
+                raise ValueError("Amount, penalty, and discount cannot be negative.")
+            if len(entered) != 1:
+                raise ValueError("Add amount, penalty, or discount one at a time.")
+            payment_data = dict(payment_data)
+            payment_data["amount"] = amount
+            payment_data["penalty_amount"] = penalty
+            payment_data["discount_amount"] = discount
+            payment_data["net_amount"] = amount + penalty - discount
             payment = CreditPayment(**payment_data)
             db.add(payment)
             db.flush()
@@ -348,20 +361,21 @@ class CreditLedgerService:
                 CreditSale.remaining_amount > 0
             ).order_by(CreditSale.sale_date.asc()).all()
             
-            remaining_payment = payment.net_amount
-            
-            for sale in active_sales:
-                if remaining_payment <= 0:
-                    break
-                    
-                # Calculate how much we can apply to this sale
-                apply_amount = min(sale.remaining_amount, remaining_payment)
-                sale.remaining_amount -= apply_amount
-                remaining_payment -= apply_amount
-                
-                # Update status if fully paid
-                if sale.remaining_amount <= 0:
-                    sale.status = "CLOSED"
+            if payment.penalty_amount > 0 and active_sales:
+                sale = active_sales[0]
+                sale.remaining_amount = float(sale.remaining_amount or 0) + float(payment.penalty_amount)
+                sale.status = "ACTIVE"
+            else:
+                remaining_payment = float(payment.amount or 0) or float(payment.discount_amount or 0)
+                for sale in active_sales:
+                    if remaining_payment <= 0:
+                        break
+                    apply_amount = min(sale.remaining_amount, remaining_payment)
+                    sale.remaining_amount -= apply_amount
+                    remaining_payment -= apply_amount
+                    if sale.remaining_amount <= 0:
+                        sale.remaining_amount = 0
+                        sale.status = "CLOSED"
 
             # 5. Queue installment-received SMS to buyer
             try:
@@ -535,41 +549,81 @@ class CreditLedgerService:
         """Process an installment for a specific advanced finance account."""
         db = self._get_db()
         try:
+            amount = float(payment_data.get("paid_amount") or 0)
+            penalty = float(payment_data.get("penalty_amount") or 0)
+            discount = float(payment_data.get("discount_amount") or 0)
+            if amount < 0 or penalty < 0 or discount < 0:
+                raise ValueError("Amount, penalty, and discount cannot be negative.")
+            entered = [value for value in (amount, penalty, discount) if value > 0]
+            if len(entered) != 1:
+                raise ValueError("Add amount, penalty, or discount one at a time.")
+
+            payment_data = dict(payment_data)
+            payment_data["paid_amount"] = amount
+            payment_data["penalty_amount"] = penalty
+            payment_data["discount_amount"] = discount
+            payment_data["paid_total"] = amount
+
             # 1. Generate Payment ID
             count = db.query(FinanceInstallment).count()
             payment_data['payment_id'] = f"PAY-{dt.datetime.now().strftime('%Y%m%d')}-{count+1:03d}"
             
             installment = FinanceInstallment(**payment_data)
             db.add(installment)
+            db.flush()
             
             # 2. Update Finance Sale Remaining Balance
             sale = db.query(FinanceCreditSale).filter(FinanceCreditSale.id == installment.sale_id).first()
             if not sale:
                 raise ValueError("Finance account not found.")
             
-            old_balance = sale.remaining_balance
-            new_balance = old_balance - installment.paid_amount
+            old_balance = float(sale.remaining_balance or 0)
+            if penalty > 0:
+                new_balance = old_balance + penalty
+                if sale.status == "CLOSED":
+                    sale.status = "ACTIVE"
+            else:
+                reduction = amount or discount
+                label = "Discount" if discount > 0 else "Payment amount"
+                if reduction > old_balance + 0.01:
+                    raise ValueError(f"{label} exceeds the remaining balance (Rs. {old_balance:,.2f}).")
+                new_balance = old_balance - reduction
+                if new_balance <= 0:
+                    new_balance = 0
+                    sale.status = "CLOSED"
             sale.remaining_balance = new_balance
             
-            if new_balance <= 0:
-                sale.status = "CLOSED"
-            
             # 3. Create Ledger Entry
-            mode_suffix = f" (via {installment.payment_method})" if hasattr(installment, 'payment_method') and installment.payment_method else ""
-            desc = f"Installment Received - {sale.sale_id}{mode_suffix}"
-            if installment.reference_no and installment.reference_no.strip():
-                desc += f"\nRef: {installment.reference_no}"
-            if installment.notes and installment.notes.strip():
-                desc += f"\nNote: {installment.notes}"
+            ref_suffix = f"\nRef: {installment.reference_no}" if installment.reference_no and installment.reference_no.strip() else ""
+            if penalty > 0:
+                entry_type = "DEBIT"
+                desc = f"Late Payment Penalty - {sale.sale_id}{ref_suffix}"
+                debit = penalty
+                credit = 0.0
+            elif discount > 0:
+                entry_type = "CREDIT"
+                desc = f"Early Payment Discount - {sale.sale_id}{ref_suffix}"
+                debit = 0.0
+                credit = discount
+            else:
+                mode_suffix = f" (via {installment.payment_method})" if hasattr(installment, 'payment_method') and installment.payment_method else ""
+                desc = f"Installment Received - {sale.sale_id}{mode_suffix}"
+                if installment.reference_no and installment.reference_no.strip():
+                    desc += f"\nRef: {installment.reference_no}"
+                if installment.notes and installment.notes.strip():
+                    desc += f"\nNote: {installment.notes}"
+                entry_type = "CREDIT"
+                debit = 0.0
+                credit = amount
 
             ledger_entry = FinanceLedger(
                 ledger_id=f"L-{installment.payment_id}",
                 customer_id=installment.customer_id,
                 sale_id=installment.sale_id,
-                entry_type="CREDIT",
+                entry_type=entry_type,
                 description=desc,
-                debit=0.0,
-                credit=installment.paid_amount,
+                debit=debit,
+                credit=credit,
                 balance=new_balance,
                 entry_date=installment.payment_date,
             )
@@ -856,5 +910,88 @@ class CreditLedgerService:
             }
         finally:
             db.close()
+
+    def get_closed_credit_accounts(self, query: str = None) -> List[Dict[str, Any]]:
+        """Closed old-running and advanced finance accounts that can be activated again."""
+        db = self._get_db()
+        try:
+            rows = []
+            finance = db.query(FinanceCreditSale).filter(FinanceCreditSale.status == "CLOSED")
+            old = db.query(CreditSale).options(joinedload(CreditSale.buyer)).filter(CreditSale.status == "CLOSED")
+            needle = (query or "").strip().lower()
+            for sale in finance.order_by(FinanceCreditSale.sale_date.desc()).all():
+                label = sale.sale_id or str(sale.id)
+                haystack = " ".join([
+                    label, sale.customer_name or "", sale.chassis_no or "", sale.model or "",
+                ]).lower()
+                if needle and needle not in haystack:
+                    continue
+                rows.append({
+                    "kind": "finance",
+                    "id": sale.id,
+                    "label": label,
+                    "customer_name": sale.customer_name,
+                    "detail": f"{sale.model or 'N/A'} ({sale.chassis_no or 'N/A'})",
+                    "remaining": float(sale.remaining_balance or 0),
+                    "status": sale.status,
+                    "sale_date": sale.sale_date,
+                })
+            for sale in old.order_by(CreditSale.sale_date.desc()).all():
+                customer_name = sale.buyer.name if sale.buyer else f"Customer #{sale.buyer_id}"
+                label = f"OLD-{sale.id}"
+                haystack = " ".join([label, customer_name, str(sale.id)]).lower()
+                if needle and needle not in haystack:
+                    continue
+                rows.append({
+                    "kind": "old",
+                    "id": sale.id,
+                    "label": label,
+                    "customer_name": customer_name,
+                    "detail": "Old Running Credit",
+                    "remaining": float(sale.remaining_amount or 0),
+                    "status": sale.status,
+                    "sale_date": sale.sale_date,
+                })
+            rows.sort(key=lambda row: row["sale_date"] or dt.datetime.min, reverse=True)
+            return rows
+        finally:
+            db.close()
+
+    def activate_credit_account(self, kind: str, sale_id: int) -> Dict[str, Any]:
+        """Reopen a closed credit account so installments can be recorded again."""
+        db = self._get_db()
+        try:
+            kind = (kind or "").strip().lower()
+            if kind == "finance":
+                sale = db.query(FinanceCreditSale).filter(FinanceCreditSale.id == int(sale_id)).first()
+                if not sale:
+                    raise ValueError("Finance account not found.")
+                if sale.status != "CLOSED":
+                    raise ValueError("This finance account is already open.")
+                remaining = float(sale.remaining_balance or 0)
+                if sale.due_date and sale.due_date < dt.datetime.now() and remaining > 0:
+                    sale.status = "OVERDUE"
+                else:
+                    sale.status = "ACTIVE"
+                label = sale.sale_id
+            elif kind == "old":
+                sale = db.query(CreditSale).filter(CreditSale.id == int(sale_id)).first()
+                if not sale:
+                    raise ValueError("Old running credit account not found.")
+                if sale.status != "CLOSED":
+                    raise ValueError("This old running credit account is already open.")
+                sale.status = "ACTIVE"
+                label = f"OLD-{sale.id}"
+                remaining = float(sale.remaining_amount or 0)
+            else:
+                raise ValueError("Choose an old running credit or finance account.")
+            db.commit()
+            return {"kind": kind, "id": sale.id, "label": label, "status": sale.status, "remaining": remaining}
+        except Exception:
+            db.rollback()
+            raise
+        finally:
+            db.close()
+
 
 credit_ledger_service = CreditLedgerService()

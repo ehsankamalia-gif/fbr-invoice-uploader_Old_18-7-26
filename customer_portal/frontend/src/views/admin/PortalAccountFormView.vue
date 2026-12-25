@@ -13,18 +13,30 @@ const form = reactive({ customer: '', phone_number: '', is_active: true });
 const errors = ref({});
 const saving = ref(false);
 const loading = ref(true);
+const loadError = ref('');
 const customerOptions = ref([]);
 
+function asCustomerList(payload) {
+  if (Array.isArray(payload)) return payload;
+  if (payload && Array.isArray(payload.results)) return payload.results;
+  return [];
+}
+
 onMounted(async () => {
-  if (isEdit.value) {
-    const [data, customers] = await Promise.all([getPortalAccount(route.params.id), getCustomerOptions()]);
-    Object.assign(form, data);
-    customerOptions.value = customers.map((c) => ({ value: c.id, label: c.name }));
-  } else {
-    const eligible = await getEligibleCustomers();
-    customerOptions.value = eligible.map((c) => ({ value: c.id, label: `${c.name}${c.phone ? ' - ' + c.phone : ''}` }));
+  try {
+    if (isEdit.value) {
+      const [data, customers] = await Promise.all([getPortalAccount(route.params.id), getCustomerOptions()]);
+      Object.assign(form, data);
+      customerOptions.value = asCustomerList(customers).map((c) => ({ value: c.id, label: c.name }));
+    } else {
+      const eligible = asCustomerList(await getEligibleCustomers());
+      customerOptions.value = eligible.map((c) => ({ value: c.id, label: `${c.name}${c.phone ? ' - ' + c.phone : ''}` }));
+    }
+  } catch (e) {
+    loadError.value = e.response?.data?.detail || 'Could not load customer data.';
+  } finally {
+    loading.value = false;
   }
-  loading.value = false;
 });
 
 async function submit() {
@@ -66,8 +78,12 @@ async function submit() {
             label="Customer" type="select" required v-model="form.customer"
             :options="customerOptions" :error="errors.customer?.[0]"
           />
-          <p v-if="!isEdit" class="text-sm text-gray-500 mt-2">
+          <p v-if="loadError" class="text-sm text-red-600 mt-2">{{ loadError }}</p>
+          <p v-else-if="!isEdit" class="text-sm text-gray-500 mt-2">
             <i class="fas fa-info-circle mr-1"></i>Only customers with credit sales and no existing portal account are shown here.
+          </p>
+          <p v-if="!isEdit && !loadError && customerOptions.length === 0" class="text-sm text-amber-700 mt-2">
+            No eligible customers found. Every credit-sale customer already has a portal account.
           </p>
         </div>
 

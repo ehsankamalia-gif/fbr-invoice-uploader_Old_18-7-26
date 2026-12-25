@@ -1,6 +1,6 @@
 <script setup>
 import { ref, onMounted } from 'vue';
-import { getOldCreditLedger } from '../../api/admin';
+import { getOldCreditLedger, activateCreditAccount } from '../../api/admin';
 import { fmt, fmtDate } from '../../utils/format';
 import StatusBadge from '../../components/ui/StatusBadge.vue';
 import LoadingSpinner from '../../components/ui/LoadingSpinner.vue';
@@ -8,9 +8,23 @@ import LoadingSpinner from '../../components/ui/LoadingSpinner.vue';
 const loading = ref(true);
 const sales = ref([]);
 
-onMounted(async () => {
+async function load() {
   const data = await getOldCreditLedger();
   sales.value = data.sales;
+}
+
+async function activate(sale) {
+  if (!confirm(`Activate closed account OLD-${sale.id}?`)) return;
+  try {
+    await activateCreditAccount('old', sale.id);
+    await load();
+  } catch (e) {
+    alert(e.response?.data?.detail || 'Could not activate this account.');
+  }
+}
+
+onMounted(async () => {
+  await load();
   loading.value = false;
 });
 </script>
@@ -35,6 +49,7 @@ onMounted(async () => {
               <th class="text-left py-4 px-4 text-sm font-semibold text-gray-600">Remaining</th>
               <th class="text-left py-4 px-4 text-sm font-semibold text-gray-600">Status</th>
               <th class="text-left py-4 px-4 text-sm font-semibold text-gray-600">Date</th>
+              <th class="text-left py-4 px-4 text-sm font-semibold text-gray-600">Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -45,9 +60,18 @@ onMounted(async () => {
               <td class="py-4 px-4 text-sm font-bold" :class="sale.remaining > 0 ? 'text-red-600' : 'text-green-600'">Rs. {{ fmt(sale.remaining) }}</td>
               <td class="py-4 px-4"><StatusBadge :status="sale.status" /></td>
               <td class="py-4 px-4 text-sm text-gray-600">{{ fmtDate(sale.sale_date) }}</td>
+              <td class="py-4 px-4">
+                <button
+                  v-if="sale.status === 'CLOSED'"
+                  @click="activate(sale)"
+                  class="text-green-600 hover:text-green-800 transition text-sm font-semibold"
+                >
+                  Activate
+                </button>
+              </td>
             </tr>
             <tr v-if="!sales.length">
-              <td colspan="6" class="py-12 text-center text-gray-500">
+              <td colspan="7" class="py-12 text-center text-gray-500">
                 <i class="fas fa-book fa-3x mb-3 text-gray-300"></i>
                 <p class="text-lg">No transactions found</p>
               </td>

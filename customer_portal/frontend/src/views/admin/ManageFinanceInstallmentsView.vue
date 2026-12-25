@@ -13,6 +13,18 @@ async function load() {
   installments.value = data.results || data;
 }
 
+function entryLabel(inst) {
+  if (Number(inst.penalty_amount || 0) > 0) return 'Penalty (Late)';
+  if (Number(inst.discount_amount || 0) > 0) return 'Discount (Early)';
+  return 'Payment Amount';
+}
+
+function entryAmount(inst) {
+  if (Number(inst.penalty_amount || 0) > 0) return inst.penalty_amount;
+  if (Number(inst.discount_amount || 0) > 0) return inst.discount_amount;
+  return inst.paid_amount;
+}
+
 async function remove(inst) {
   if (!confirm(`Delete installment ${inst.payment_id}?`)) return;
   await deleteFinanceInstallment(inst.id);
@@ -50,7 +62,8 @@ onMounted(async () => {
               <th class="text-left py-4 px-4 text-sm font-semibold text-gray-600">Payment ID</th>
               <th class="text-left py-4 px-4 text-sm font-semibold text-gray-600">Customer</th>
               <th class="text-left py-4 px-4 text-sm font-semibold text-gray-600">Sale</th>
-              <th class="text-left py-4 px-4 text-sm font-semibold text-gray-600">Paid Amount</th>
+              <th class="text-left py-4 px-4 text-sm font-semibold text-gray-600">Entry</th>
+              <th class="text-left py-4 px-4 text-sm font-semibold text-gray-600">Amount</th>
               <th class="text-left py-4 px-4 text-sm font-semibold text-gray-600">Status</th>
               <th class="text-left py-4 px-4 text-sm font-semibold text-gray-600">Payment Date</th>
               <th class="text-left py-4 px-4 text-sm font-semibold text-gray-600">Actions</th>
@@ -61,7 +74,8 @@ onMounted(async () => {
               <td class="py-4 px-4 text-sm font-semibold text-gray-800">{{ inst.payment_id }}</td>
               <td class="py-4 px-4 text-sm text-gray-800">{{ inst.customer_name }}</td>
               <td class="py-4 px-4 text-sm text-gray-600">{{ inst.sale_label || '-' }}</td>
-              <td class="py-4 px-4 text-sm font-bold text-green-600">Rs. {{ fmt(inst.paid_amount) }}</td>
+              <td class="py-4 px-4 text-sm text-gray-800">{{ entryLabel(inst) }}</td>
+              <td class="py-4 px-4 text-sm font-bold text-green-600">Rs. {{ fmt(entryAmount(inst)) }}</td>
               <td class="py-4 px-4"><StatusBadge :status="inst.status" /></td>
               <td class="py-4 px-4 text-sm text-gray-600">{{ fmtDate(inst.payment_date) }}</td>
               <td class="py-4 px-4">
@@ -76,7 +90,7 @@ onMounted(async () => {
               </td>
             </tr>
             <tr v-if="!installments.length">
-              <td colspan="7" class="py-12 text-center text-gray-500">
+              <td colspan="8" class="py-12 text-center text-gray-500">
                 <i class="fas fa-hand-holding-usd fa-3x mb-3 text-gray-300"></i>
                 <p class="text-lg">No installments found</p>
               </td>

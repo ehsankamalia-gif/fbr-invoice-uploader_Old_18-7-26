@@ -2,6 +2,7 @@ from django.contrib import admin
 from django.db.models import Count, Q
 from django import forms
 from django.contrib.auth.hashers import make_password
+from .credit_customer_query import customers_with_credit_loans
 from .models import (
     Customer, ProductModel, Motorcycle,
     FinanceCreditSale, FinanceInstallment, FinanceLedger,
@@ -81,10 +82,7 @@ class CustomerPortalAuthAdmin(admin.ModelAdmin):
     def formfield_for_foreignkey(self, db_field, request, **kwargs):
         """Only show customers with credit sales in the customer dropdown."""
         if db_field.name == "customer":
-            kwargs["queryset"] = Customer.objects.filter(
-                is_deleted=False,
-                id__in=FinanceCreditSale.objects.values_list('customer_id', flat=True).distinct()
-            ).order_by('name')
+            kwargs["queryset"] = customers_with_credit_loans().order_by('name')
         return super().formfield_for_foreignkey(db_field, request, **kwargs)
 
 

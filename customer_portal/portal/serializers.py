@@ -109,13 +109,18 @@ class FinanceInstallmentSerializer(serializers.ModelSerializer):
     class Meta:
         model = FinanceInstallment
         fields = [
-            'id', 'payment_id', 'sale', 'sale_label', 'customer', 'customer_name', 'paid_amount', 'payment_date',
+            'id', 'payment_id', 'sale', 'sale_label', 'customer', 'customer_name', 'paid_amount',
+            'penalty_amount', 'discount_amount', 'payment_date',
             'payment_method', 'reference_no', 'notes', 'loan_id', 'installment_no',
             'due_date', 'principal_due', 'interest_due', 'fees_due', 'total_due',
             'late_fee_accrued', 'late_fee_last_calculated_at', 'status',
             'paid_principal', 'paid_interest', 'paid_fees', 'paid_total', 'paid_at',
         ]
         read_only_fields = ['id']
+        extra_kwargs = {
+            'payment_id': {'required': False, 'allow_blank': True},
+            'customer': {'required': False},
+        }
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

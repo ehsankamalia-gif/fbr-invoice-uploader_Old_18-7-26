@@ -38,6 +38,7 @@ const RELATED_ROUTES = {
   'admin-customers': ['admin-customer-summary', 'admin-customer-detail', 'admin-customer-ledger'],
   'admin-manage-customers': ['admin-manage-customer-create', 'admin-manage-customer-edit'],
   'admin-manage-product-models': ['admin-manage-product-model-create', 'admin-manage-product-model-edit'],
+  'admin-portal-accounts': ['admin-portal-account-create', 'admin-portal-account-edit'],
 };
 const openGroups = ref({});
 
@@ -104,6 +105,8 @@ const defaultMainItems = [
       { perm: 'view_combined_ledger', label: 'Combined Ledger', icon: 'fas fa-layer-group', routeName: 'admin-combined-ledger' },
       { perm: 'manage_finance_installments', label: 'Installments', icon: 'fas fa-calendar-day', routeName: 'admin-manage-finance-installments' },
       { perm: 'manage_finance_ledger', label: 'Ledger Entries', icon: 'fas fa-book', routeName: 'admin-manage-finance-ledger' },
+      { perm: 'view_transactions', label: 'Transactions', icon: 'fas fa-history', routeName: 'admin-transactions' },
+      { perm: 'view_portal_accounts', label: 'Portal Accounts', icon: 'fas fa-user-shield', routeName: 'admin-portal-accounts' },
     ],
   },
   {
@@ -131,12 +134,10 @@ const defaultMainItems = [
       { perm: 'view_captured_data', label: 'Captured Data', icon: 'fas fa-camera', routeName: 'admin-captured-data' },
     ],
   },
-  { perm: 'view_transactions', label: 'Transactions', icon: 'fas fa-history', routeName: 'admin-transactions' },
-  { perm: 'view_portal_accounts', label: 'Portal Accounts', icon: 'fas fa-user-shield', routeName: 'admin-portal-accounts' },
 ];
 
 // Bump when default menu grouping changes so saved drag order does not hide the update.
-const ORDER_KEY = 'admin_sidebar_order_v6';
+const ORDER_KEY = 'admin_sidebar_order_v7';
 
 function readOrder() {
   try {

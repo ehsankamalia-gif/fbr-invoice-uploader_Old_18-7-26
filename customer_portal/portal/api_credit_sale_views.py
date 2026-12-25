@@ -18,6 +18,7 @@ from rest_framework.response import Response
 from . import invoice_service
 from .api_permissions import HasAnyPortalPermission
 from .db_utils import refresh_pk_after_insert
+from .credit_account_service import activate_credit_account
 from .models import (
     BuyerLedger, CreditSale, CreditSaleItem, Customer, FinanceCreditSale,
     FinanceLedger,     Motorcycle, Price,
@@ -347,6 +348,20 @@ def _create_finance_sale(customer, sale_dt, due_dt, months, days, advance, advan
         'remaining': remaining,
         'installment': installment,
     }
+
+
+@api_view(['POST'])
+@permission_classes([_WRITE])
+def credit_account_activate_view(request):
+    data = request.data or {}
+    try:
+        result = activate_credit_account(data.get('kind') or data.get('type'), data.get('id'))
+    except ValueError as exc:
+        return Response({'detail': str(exc)}, status=400)
+    return Response({
+        **result,
+        'message': f"{result['label']} is now {result['status']}.",
+    })
 
 
 @api_view(['POST'])

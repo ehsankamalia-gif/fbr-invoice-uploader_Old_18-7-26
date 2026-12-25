@@ -54,6 +54,8 @@ urlpatterns = [
     path('admin/manage/finance-sales/<int:pk>/', api_crud_views.FinanceCreditSaleDetailView.as_view(), name='api_manage_finance_sale_detail'),
 
     path('admin/manage/finance-installments/', api_crud_views.FinanceInstallmentListCreateView.as_view(), name='api_manage_finance_installments'),
+    path('admin/manage/finance-installments/buyers/', api_crud_views.finance_installment_buyers_view, name='api_manage_finance_installment_buyers'),
+    path('admin/manage/finance-installments/accounts/', api_crud_views.finance_installment_accounts_view, name='api_manage_finance_installment_accounts'),
     path('admin/manage/finance-installments/<int:pk>/', api_crud_views.FinanceInstallmentDetailView.as_view(), name='api_manage_finance_installment_detail'),
 
     path('admin/manage/finance-ledger/', api_crud_views.FinanceLedgerListCreateView.as_view(), name='api_manage_finance_ledger'),
@@ -113,4 +115,5 @@ urlpatterns = [
     path('admin/credit-sales/buyers/', api_credit_sale_views.credit_sale_buyers_view, name='api_credit_sale_buyers'),
     path('admin/credit-sales/chassis/', api_credit_sale_views.credit_sale_chassis_view, name='api_credit_sale_chassis'),
     path('admin/credit-sales/', api_credit_sale_views.credit_sale_create_view, name='api_credit_sale_create'),
+    path('admin/credit-accounts/activate/', api_credit_sale_views.credit_account_activate_view, name='api_credit_account_activate'),
 ]

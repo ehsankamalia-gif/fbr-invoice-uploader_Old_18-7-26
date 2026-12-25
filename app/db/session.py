@@ -121,6 +121,13 @@ def _ensure_critical_tables(target_engine):
                     ))
                     logger.info("Added penalty/discount columns to credit_payments")
 
+                if not column_exists("finance_installments", "penalty_amount"):
+                    conn.execute(text(
+                        "ALTER TABLE finance_installments ADD COLUMN penalty_amount FLOAT DEFAULT 0.0, "
+                        "ADD COLUMN discount_amount FLOAT DEFAULT 0.0"
+                    ))
+                    logger.info("Added penalty/discount columns to finance_installments")
+
                 conn.commit()
                 logger.info("Schema normalization fix completed.")
 
@@ -400,6 +407,7 @@ def run_migrations():
                 (24, "Revert multi-company support entirely: drop company_id and restore original single-column unique constraints", _migration_v24_single_company_revert),
                 (25, "Dealer/customer conversion: invoice_party_type snapshot, converted_to_customer_at, party_type_history", _migration_v25_party_conversion),
                 (26, "Reserve a motorcycle frame to one invoice and record each FBR submission attempt", _migration_v26_frame_reservation),
+                (27, "Add penalty and discount columns to finance_installments", _migration_v27_finance_penalty_discount),
             ]
 
             for version, description, func in migrations:
@@ -812,6 +820,27 @@ def _migration_v16_add_sequential_upload_fields(conn) -> bool:
     except Exception as e:
         logger.error(f"Migration v16 failed: {e}", exc_info=True)
         return False
+
+def _migration_v27_finance_penalty_discount(conn) -> bool:
+    """Store late penalty and early discount on advanced finance installments."""
+    try:
+        for column in ("penalty_amount", "discount_amount"):
+            try:
+                conn.execute(text(f"SELECT {column} FROM finance_installments LIMIT 1"))
+            except Exception:
+                logger.info(f"Adding column {column} to finance_installments...")
+                conn.execute(text(
+                    f"ALTER TABLE finance_installments ADD COLUMN {column} FLOAT DEFAULT 0.0"
+                ))
+        try:
+            conn.commit()
+        except Exception:
+            pass
+        return True
+    except Exception as e:
+        logger.error(f"Migration v27 failed: {e}", exc_info=True)
+        return False
+
 
 def _migration_v26_frame_reservation(conn) -> bool:
     """One invoice line per motorcycle, plus a submission history column.

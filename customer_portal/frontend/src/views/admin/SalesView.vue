@@ -1,6 +1,6 @@
 <script setup>
 import { ref, onMounted } from 'vue';
-import { getSales } from '../../api/admin';
+import { getSales, activateCreditAccount } from '../../api/admin';
 import { deleteFinanceSale } from '../../api/manage';
 import { useAuthStore } from '../../stores/auth';
 import { fmt, fmtDate } from '../../utils/format';
@@ -14,6 +14,17 @@ const sales = ref([]);
 async function load() {
   const data = await getSales();
   sales.value = data.sales;
+}
+
+async function activate(sale) {
+  const label = sale.sale_id || `OLD-${sale.id}`;
+  if (!confirm(`Activate closed account ${label}?`)) return;
+  try {
+    await activateCreditAccount(sale.type === 'Finance' ? 'finance' : 'old', sale.id);
+    await load();
+  } catch (e) {
+    alert(e.response?.data?.detail || 'Could not activate this account.');
+  }
 }
 
 async function remove(sale) {
@@ -80,6 +91,13 @@ onMounted(async () => {
               </td>
               <td class="py-4 px-4 text-sm text-gray-600">{{ fmtDate(sale.sale_date) }}</td>
               <td class="py-4 px-4">
+                <button
+                  v-if="sale.status === 'CLOSED' && (auth.can('manage_finance_sales') || auth.can('view_sales'))"
+                  @click="activate(sale)"
+                  class="text-green-600 hover:text-green-800 transition mr-3 text-sm font-semibold"
+                >
+                  Activate
+                </button>
                 <template v-if="sale.type === 'Finance' && auth.can('manage_finance_sales')">
                   <router-link :to="{ name: 'admin-manage-finance-sale-edit', params: { id: sale.id } }" class="text-blue-600 hover:text-blue-800 transition mr-3">
                     <i class="fas fa-edit"></i>

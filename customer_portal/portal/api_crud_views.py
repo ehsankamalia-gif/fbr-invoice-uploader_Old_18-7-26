@@ -15,7 +15,14 @@ from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 
 from .api_permissions import HasAnyPortalPermission, HasPortalPermission, IsStaffMember
+from .credit_customer_query import customers_with_credit_loans
 from .db_utils import refresh_pk_after_insert as _refresh_pk_after_insert
+from .finance_installment_service import (
+    create_finance_installment, customer_active_accounts, serialize_account,
+    delete_finance_installment, update_finance_installment,
+)
+from .old_credit_payment_service import buyer_old_credit_summary, create_old_credit_payment
+from .schema_ensure import ensure_finance_installment_adjustment_columns
 from .models import (
     Customer, Invoice, ProductModel, Motorcycle, FinanceCreditSale,
     FinanceInstallment, FinanceLedger, CustomerPortalAuth,
@@ -229,14 +236,107 @@ class FinanceInstallmentListCreateView(generics.ListCreateAPIView):
     serializer_class = FinanceInstallmentSerializer
     permission_classes = [HasPortalPermission('manage_finance_installments')]
 
-    def perform_create(self, serializer):
-        _refresh_pk_after_insert(serializer.save())
+    def get_queryset(self):
+        ensure_finance_installment_adjustment_columns()
+        return super().get_queryset()
+
+    def create(self, request, *args, **kwargs):
+        ensure_finance_installment_adjustment_columns()
+        payment_kind = str(request.data.get('payment_kind') or '').strip().lower()
+        sale = str(request.data.get('sale') or '').strip().upper()
+        try:
+            if payment_kind == 'old' or sale in ('OLD', 'OLD_RUNNING_CREDIT'):
+                payment, new_balance = create_old_credit_payment(request.data)
+                return Response({
+                    'kind': 'old',
+                    'id': payment.id,
+                    'customer': payment.customer_id,
+                    'customer_name': payment.customer.name,
+                    'amount': payment.amount,
+                    'penalty_amount': payment.penalty_amount,
+                    'discount_amount': payment.discount_amount,
+                    'net_amount': payment.net_amount,
+                    'payment_date': payment.payment_date,
+                    'payment_mode': payment.payment_mode,
+                    'invoice_reference': payment.invoice_reference,
+                    'ledger_balance': new_balance,
+                    'message': 'Old running credit payment recorded.',
+                }, status=201)
+            installment = create_finance_installment(request.data)
+        except ValueError as exc:
+            return Response({'detail': str(exc)}, status=400)
+        return Response(FinanceInstallmentSerializer(installment).data, status=201)
 
 
 class FinanceInstallmentDetailView(generics.RetrieveUpdateDestroyAPIView):
     queryset = FinanceInstallment.objects.select_related('customer', 'sale')
     serializer_class = FinanceInstallmentSerializer
     permission_classes = [HasPortalPermission('manage_finance_installments')]
+
+    def get_queryset(self):
+        ensure_finance_installment_adjustment_columns()
+        return super().get_queryset()
+
+    def update(self, request, *args, **kwargs):
+        installment = self.get_object()
+        try:
+            installment = update_finance_installment(installment, request.data)
+        except ValueError as exc:
+            return Response({'detail': str(exc)}, status=400)
+        return Response(FinanceInstallmentSerializer(installment).data)
+
+    def destroy(self, request, *args, **kwargs):
+        delete_finance_installment(self.get_object())
+        return Response(status=204)
+
+
+@api_view(['GET'])
+@permission_classes([HasPortalPermission('manage_finance_installments')])
+def finance_installment_buyers_view(request):
+    """Buyer search for the installment form: name, phone, or CNIC."""
+    query = (request.GET.get('q') or '').strip()
+    if not query:
+        return Response({'buyers': []})
+    rows = Customer.objects.filter(is_deleted=False).filter(
+        Q(name__icontains=query) | Q(phone__icontains=query) | Q(cnic__icontains=query)
+    ).order_by('name')[:20]
+    return Response({'buyers': [
+        {
+            'id': c.id,
+            'name': c.name,
+            'type': c.type,
+            'buyer_type': 'Dealer' if c.type == Customer.DEALER else 'Customer',
+            'phone': c.phone or 'N/A',
+            'cnic': c.cnic or 'N/A',
+        }
+        for c in rows
+    ]})
+
+
+@api_view(['GET'])
+@permission_classes([HasPortalPermission('manage_finance_installments')])
+def finance_installment_accounts_view(request):
+    """Active finance accounts for the selected buyer, matching the desktop form."""
+    customer_id = request.GET.get('customer_id')
+    if not customer_id:
+        return Response({'detail': 'customer_id is required.'}, status=400)
+    try:
+        customer_id = int(customer_id)
+    except (TypeError, ValueError):
+        return Response({'detail': 'Invalid buyer.'}, status=400)
+    accounts = customer_active_accounts(customer_id)
+    include_sale_id = request.GET.get('include_sale_id')
+    if include_sale_id:
+        try:
+            sale = FinanceCreditSale.objects.filter(pk=int(include_sale_id), customer_id=customer_id).first()
+        except (TypeError, ValueError):
+            sale = None
+        if sale and all(row['id'] != sale.id for row in accounts):
+            accounts.insert(0, serialize_account(sale))
+    return Response({
+        'accounts': accounts,
+        'old_credit': buyer_old_credit_summary(customer_id),
+    })
 
 
 # --- Finance Ledger -------------------------------------------------------
@@ -289,11 +389,9 @@ class PortalAuthDetailView(generics.RetrieveUpdateAPIView):
 @permission_classes([HasPortalPermission('manage_portal_accounts')])
 def portal_auth_eligible_customers_view(request):
     """Credit customers who don't already have a portal account - for the
-    "Create Account" dropdown."""
-    customers = Customer.objects.filter(
-        is_deleted=False,
-        id__in=FinanceCreditSale.objects.values_list('customer_id', flat=True).distinct(),
-    ).exclude(
+    "Create Account" dropdown. Includes both old running-credit sales and
+    finance credit sales, matching the rest of the portal."""
+    customers = customers_with_credit_loans().exclude(
         id__in=CustomerPortalAuth.objects.values_list('customer_id', flat=True),
     ).order_by('name')
     return Response([{'id': c.id, 'name': c.name, 'phone': c.phone} for c in customers])

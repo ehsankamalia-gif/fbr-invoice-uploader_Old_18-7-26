@@ -1,8 +1,9 @@
 <script setup>
-import { ref, onMounted } from 'vue';
+import { ref, computed, onMounted } from 'vue';
 import { getSpareLedgerTransactions } from '../../api/admin';
 import { fmt, fmtDateTime } from '../../utils/format';
 import LoadingSpinner from '../../components/ui/LoadingSpinner.vue';
+import TablePagination from '../../components/ui/TablePagination.vue';
 
 const loading = ref(true);
 const totalCredits = ref(0);
@@ -12,6 +13,19 @@ const transactions = ref([]);
 const uniqueMonths = ref([]);
 const selectedMonth = ref('');
 const selectedTransType = ref('');
+const page = ref(1);
+const pageSize = ref(25);
+
+const balanceNote = computed(() => {
+  if (totalCredits.value > totalDebits.value) return 'Take from Ehsan Traders';
+  if (totalDebits.value > totalCredits.value) return 'Take from Danish Autos';
+  return '';
+});
+
+const pagedTransactions = computed(() => {
+  const start = (page.value - 1) * pageSize.value;
+  return transactions.value.slice(start, start + pageSize.value);
+});
 
 async function load() {
   loading.value = true;
@@ -24,7 +38,17 @@ async function load() {
   closingBalance.value = data.closing_balance;
   transactions.value = data.transactions;
   uniqueMonths.value = data.unique_months;
+  page.value = 1;
   loading.value = false;
+}
+
+function onPageChange(nextPage) {
+  page.value = nextPage;
+}
+
+function onPageSizeChange(nextSize) {
+  pageSize.value = nextSize;
+  page.value = 1;
 }
 
 onMounted(load);
@@ -49,7 +73,7 @@ onMounted(load);
       <div class="bg-white rounded-xl p-6 card-shadow card-hover border-l-4 border-blue-500">
         <h3 class="text-sm text-gray-600 font-semibold mb-2">Current Balance</h3>
         <p class="text-3xl font-bold text-blue-600">{{ fmt(closingBalance) }}</p>
-        <p class="text-xs text-gray-500 mt-1">Take from Ehsan Traders</p>
+        <p v-if="balanceNote" class="text-xs text-gray-500 mt-1">{{ balanceNote }}</p>
       </div>
     </div>
 
@@ -96,7 +120,7 @@ onMounted(load);
             </tr>
           </thead>
           <tbody>
-            <tr v-for="(tx, i) in transactions" :key="i" class="border-b border-gray-100 hover:bg-gray-50">
+            <tr v-for="tx in pagedTransactions" :key="tx.id" class="border-b border-gray-100 hover:bg-gray-50">
               <td class="py-3 px-2 text-sm text-gray-600">{{ fmtDateTime(tx.timestamp) }}</td>
               <td class="py-3 px-2 text-sm text-gray-800">{{ tx.cash_type_display }}</td>
               <td class="py-3 px-2 text-sm text-gray-800">{{ tx.reference_number || '-' }}</td>
@@ -115,6 +139,14 @@ onMounted(load);
           </tbody>
         </table>
       </div>
+      <TablePagination
+        v-if="transactions.length"
+        :page="page"
+        :page-size="pageSize"
+        :total="transactions.length"
+        @update:page="onPageChange"
+        @update:page-size="onPageSizeChange"
+      />
     </div>
   </div>
 </template>

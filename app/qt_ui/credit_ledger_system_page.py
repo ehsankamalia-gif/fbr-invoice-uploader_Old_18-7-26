@@ -560,6 +560,11 @@ class CreditLedgerSystemPage(QWidget):
         self._setup_due_accounts_tab()
         self.tabs.addTab(self.due_accounts_tab, "Due Accounts")
 
+        # 7. Closed Accounts
+        self.closed_accounts_tab = QWidget()
+        self._setup_closed_accounts_tab()
+        self.tabs.addTab(self.closed_accounts_tab, "Closed Accounts")
+
         # Auto-refresh tabs
         self.tabs.currentChanged.connect(self._on_tab_changed)
         
@@ -572,6 +577,8 @@ class CreditLedgerSystemPage(QWidget):
             self.load_active_accounts()
         elif index == 5:
             self.load_due_accounts()
+        elif index == 6:
+            self.load_closed_accounts()
 
     # --- TAB: DASHBOARD ---
     def _setup_dashboard_tab(self):
@@ -1642,47 +1649,60 @@ class CreditLedgerSystemPage(QWidget):
         self.pay_account_combo.currentIndexChanged.connect(self._on_pay_account_changed)
         form_layout.addWidget(self.pay_account_combo, 1, 1)
 
-        form_layout.addWidget(QLabel("Payment Amount:"), 2, 0)
-        self.pay_amount = QLineEdit("0.00")
+        self.pay_amount = QLineEdit("0.00", self.recovery_form_group)
         self.pay_amount.setStyleSheet("font-size: 14px; font-weight: bold;")
         self.pay_amount.textChanged.connect(self._calculate_net_payment)
-        form_layout.addWidget(self.pay_amount, 2, 1)
-        
-        form_layout.addWidget(QLabel("Penalty (Late):"), 3, 0)
-        self.pay_penalty = QLineEdit("0.00")
+        self.pay_amount.hide()
+
+        self.pay_penalty = QLineEdit("0.00", self.recovery_form_group)
         self.pay_penalty.textChanged.connect(self._calculate_net_payment)
-        form_layout.addWidget(self.pay_penalty, 3, 1)
-        
-        form_layout.addWidget(QLabel("Discount (Early):"), 4, 0)
-        self.pay_discount = QLineEdit("0.00")
+        self.pay_penalty.hide()
+
+        self.pay_discount = QLineEdit("0.00", self.recovery_form_group)
         self.pay_discount.textChanged.connect(self._calculate_net_payment)
-        form_layout.addWidget(self.pay_discount, 4, 1)
+        self.pay_discount.hide()
+
+        form_layout.addWidget(QLabel("Payment Field:"), 2, 0)
+        self.pay_field_combo = QComboBox()
+        self.pay_field_combo.addItem("Payment Amount", "amount")
+        self.pay_field_combo.addItem("Penalty (Late)", "penalty")
+        self.pay_field_combo.addItem("Discount (Early)", "discount")
+        self.pay_field_combo.currentIndexChanged.connect(self._on_pay_field_changed)
+        form_layout.addWidget(self.pay_field_combo, 2, 1)
+
+        self.pay_field_label = QLabel("Payment Amount:")
+        form_layout.addWidget(self.pay_field_label, 3, 0)
+        self.pay_field_input = QLineEdit("0.00")
+        self.pay_field_input.setStyleSheet("font-size: 14px; font-weight: bold;")
+        self.pay_field_input.textChanged.connect(self._on_pay_field_value_changed)
+        form_layout.addWidget(self.pay_field_input, 3, 1)
         
-        form_layout.addWidget(QLabel("Net Received:"), 5, 0)
+        form_layout.addWidget(QLabel("Net Received:"), 4, 0)
         self.pay_net_received = QLineEdit("0.00")
         self.pay_net_received.setReadOnly(True)
         self.pay_net_received.setStyleSheet("background-color: #f1f2f6; font-weight: bold; color: #2ecc71; font-size: 16px;")
-        form_layout.addWidget(self.pay_net_received, 5, 1)
+        form_layout.addWidget(self.pay_net_received, 4, 1)
         
-        form_layout.addWidget(QLabel("Date:"), 6, 0)
+        form_layout.addWidget(QLabel("Date:"), 5, 0)
         self.pay_date = QDateEdit(QDate.currentDate())
         self.pay_date.setCalendarPopup(True)
-        form_layout.addWidget(self.pay_date, 6, 1)
+        form_layout.addWidget(self.pay_date, 5, 1)
 
-        form_layout.addWidget(QLabel("Payment Mode:"), 7, 0)
+        form_layout.addWidget(QLabel("Payment Mode:"), 6, 0)
         self.pay_mode_combo = QComboBox()
         self.pay_mode_combo.addItems(["Cash", "Bank Transfer", "Credit Card", "Cheque", "Online/Other"])
-        form_layout.addWidget(self.pay_mode_combo, 7, 1)
+        form_layout.addWidget(self.pay_mode_combo, 6, 1)
         
-        form_layout.addWidget(QLabel("Reference/Notes:"), 8, 0)
+        form_layout.addWidget(QLabel("Reference/Notes:"), 7, 0)
         self.pay_ref = QLineEdit()
         self.pay_ref.setPlaceholderText("Check #, Txn ID, or remarks...")
-        form_layout.addWidget(self.pay_ref, 8, 1)
+        form_layout.addWidget(self.pay_ref, 7, 1)
         
         self.submit_pay_btn = QPushButton("Submit Payment")
         self.submit_pay_btn.setStyleSheet("background-color: #3498db; color: white; padding: 12px; font-weight: bold; font-size: 14px;")
         self.submit_pay_btn.clicked.connect(self.submit_payment)
-        form_layout.addWidget(self.submit_pay_btn, 9, 0, 1, 2)
+        form_layout.addWidget(self.submit_pay_btn, 8, 0, 1, 2)
+        self._sync_pay_field_input()
         
         top_hbox.addWidget(self.recovery_form_group, 2)
         
@@ -1739,6 +1759,64 @@ class CreditLedgerSystemPage(QWidget):
         
         layout.addWidget(self.cust_accounts_group)
 
+    def _pay_field_source(self):
+        field = self.pay_field_combo.currentData() if hasattr(self, "pay_field_combo") else "amount"
+        return {
+            "amount": self.pay_amount,
+            "penalty": self.pay_penalty,
+            "discount": self.pay_discount,
+        }.get(field, self.pay_amount)
+
+    def _sync_pay_field_input(self):
+        if not hasattr(self, "pay_field_input"):
+            return
+        field = self.pay_field_combo.currentData() or "amount"
+        labels = {
+            "amount": "Payment Amount:",
+            "penalty": "Penalty (Late):",
+            "discount": "Discount (Early):",
+        }
+        source = self._pay_field_source()
+        self.pay_field_label.setText(labels.get(field, "Payment Amount:"))
+        self.pay_field_input.blockSignals(True)
+        self.pay_field_input.setText(source.text() or "0.00")
+        self.pay_field_input.setEnabled(source.isEnabled())
+        self.pay_field_input.blockSignals(False)
+
+    def _set_pay_adjustment_fields_enabled(self, enabled):
+        self.pay_penalty.setEnabled(enabled)
+        self.pay_discount.setEnabled(enabled)
+        if not enabled:
+            self.pay_penalty.setText("0.00")
+            self.pay_discount.setText("0.00")
+        model = self.pay_field_combo.model()
+        for row in (1, 2):
+            item = model.item(row)
+            if item is not None:
+                item.setEnabled(enabled)
+        if not enabled and self.pay_field_combo.currentData() != "amount":
+            self.pay_field_combo.setCurrentIndex(0)
+        self._sync_pay_field_input()
+
+    def _on_pay_field_changed(self, _index):
+        field = self.pay_field_combo.currentData() or "amount"
+        if field != "amount":
+            self.pay_amount.setText("0.00")
+        if field != "penalty":
+            self.pay_penalty.setText("0.00")
+        if field != "discount":
+            self.pay_discount.setText("0.00")
+        self._sync_pay_field_input()
+        self._calculate_net_payment()
+        if self.pay_field_input.isEnabled():
+            self.pay_field_input.setFocus()
+            self.pay_field_input.selectAll()
+
+    def _on_pay_field_value_changed(self, text):
+        source = self._pay_field_source()
+        if source.text() != text:
+            source.setText(text)
+
     def _on_pay_account_changed(self, index):
         data = self.pay_account_combo.itemData(index)
         
@@ -1750,10 +1828,7 @@ class CreditLedgerSystemPage(QWidget):
             attr.setStyleSheet("color: #2c3e50; font-weight: bold;")
 
         if data: # Advanced Finance Account
-            self.pay_penalty.setEnabled(False)
-            self.pay_discount.setEnabled(False)
-            self.pay_penalty.setText("0.00")
-            self.pay_discount.setText("0.00")
+            self._set_pay_adjustment_fields_enabled(True)
             
             # Fill Details Panel
             self.det_sale_id.setText(data['sale_id'])
@@ -1776,13 +1851,15 @@ class CreditLedgerSystemPage(QWidget):
             
             # Set suggested amount
             self.pay_amount.setText(f"{data['installment']:.2f}")
-            self.pay_amount.setFocus()
-            self.pay_amount.selectAll()
+            self.pay_field_combo.setCurrentIndex(0)
+            self._sync_pay_field_input()
+            self.pay_field_input.setFocus()
+            self.pay_field_input.selectAll()
         else: # Old Running Credit
-            self.pay_penalty.setEnabled(True)
-            self.pay_discount.setEnabled(True)
+            self._set_pay_adjustment_fields_enabled(True)
             self.det_type.setText("Old Running Credit")
             self.pay_amount.setText("0.00")
+            self._sync_pay_field_input()
 
     def _apply_pay_buyer_selection(self, name, buyer_id):
         self.pay_buyer_input.blockSignals(True)
@@ -1846,37 +1923,43 @@ class CreditLedgerSystemPage(QWidget):
             return
             
         try:
-            amt = float(self.pay_amount.text() or 0)
+            field = self.pay_field_combo.currentData() or "amount"
+            entered = float(self.pay_field_input.text() or 0)
+            amt = entered if field == "amount" else 0.0
+            penalty = entered if field == "penalty" else 0.0
+            discount = entered if field == "discount" else 0.0
             net = float(self.pay_net_received.text() or 0)
             account_data = self.pay_account_combo.currentData()
-            
-            if amt <= 0:
-                QMessageBox.warning(self, "Validation Error", "Please enter a valid amount.")
-                return
 
+            if entered <= 0:
+                labels = {"amount": "amount", "penalty": "penalty", "discount": "discount"}
+                QMessageBox.warning(self, "Validation Error", f"Please enter a valid {labels.get(field, 'amount')}.")
+                return
             if account_data: # Advanced Finance account (Requirement 3)
-                # Validation: Check if payment exceeds balance
-                if amt > account_data['remaining'] + 0.01:
-                    QMessageBox.warning(self, "Validation Error", f"Payment amount exceeds the remaining balance (Rs. {account_data['remaining']:,.2f}).")
+                reduction = amt or discount
+                if reduction > account_data['remaining'] + 0.01:
+                    label = "Discount" if discount > 0 else "Payment amount"
+                    QMessageBox.warning(self, "Validation Error", f"{label} exceeds the remaining balance (Rs. {account_data['remaining']:,.2f}).")
                     return
 
                 data = {
                     "customer_id": self.selected_pay_buyer_id,
                     "sale_id": account_data['id'],
                     "paid_amount": amt,
+                    "penalty_amount": penalty,
+                    "discount_amount": discount,
                     "payment_date": self.pay_date.date().toPyDate(),
                     "payment_method": self.pay_mode_combo.currentText(),
                     "reference_no": self.pay_ref.text(),
                     "notes": f"Net: {net:.2f}"
                 }
                 payment = credit_ledger_service.create_finance_installment(data)
-                QMessageBox.information(self, "Success", f"Installment for {account_data['sale_id']} recorded.")
+                labels = {"amount": "Installment", "penalty": "Penalty", "discount": "Discount"}
+                QMessageBox.information(self, "Success", f"{labels.get(field, 'Installment')} for {account_data['sale_id']} recorded.")
                 
                 # Refresh data for this customer
                 self._apply_pay_buyer_selection(buyer, self.selected_pay_buyer_id)
             else: # OLD RUNNING CREDIT (Requirement 3)
-                penalty = float(self.pay_penalty.text() or 0)
-                discount = float(self.pay_discount.text() or 0)
                 data = {
                     "buyer_id": self.selected_pay_buyer_id,
                     "amount": amt,
@@ -1899,6 +1982,8 @@ class CreditLedgerSystemPage(QWidget):
         self.pay_amount.setText("0.00")
         self.pay_penalty.setText("0.00")
         self.pay_discount.setText("0.00")
+        self.pay_field_combo.setCurrentIndex(0)
+        self._sync_pay_field_input()
         self.pay_ref.clear()
         self.pay_buyer_input.clear()
         self.pay_account_combo.clear()
@@ -1910,10 +1995,13 @@ class CreditLedgerSystemPage(QWidget):
 
     def _calculate_net_payment(self):
         try:
-            amt = float(self.pay_amount.text() or 0)
-            penalty = float(self.pay_penalty.text() or 0)
-            discount = float(self.pay_discount.text() or 0)
-            net = amt + penalty - discount
+            field = self.pay_field_combo.currentData() if hasattr(self, "pay_field_combo") else "amount"
+            if field == "penalty":
+                net = float(self.pay_penalty.text() or 0)
+            elif field == "discount":
+                net = float(self.pay_discount.text() or 0)
+            else:
+                net = float(self.pay_amount.text() or 0)
             self.pay_net_received.setText(f"{net:.2f}")
         except:
             self.pay_net_received.setText("0.00")
@@ -2033,6 +2121,80 @@ class CreditLedgerSystemPage(QWidget):
             if acc.status == "OVERDUE":
                 status_item.setForeground(Qt.GlobalColor.red)
             self.active_table.setItem(row, 7, status_item)
+
+    # --- TAB: CLOSED ACCOUNTS ---
+    def _setup_closed_accounts_tab(self):
+        layout = QVBoxLayout(self.closed_accounts_tab)
+
+        top_layout = QHBoxLayout()
+        self.closed_search = QLineEdit()
+        self.closed_search.setPlaceholderText("Search closed account by sale, customer or chassis...")
+        self.closed_search.textChanged.connect(self.load_closed_accounts)
+        top_layout.addWidget(self.closed_search)
+
+        activate_btn = QPushButton("Activate Selected")
+        activate_btn.clicked.connect(self.activate_selected_closed_account)
+        top_layout.addWidget(activate_btn)
+        layout.addLayout(top_layout)
+
+        hint = QLabel("Select a closed Old Running Credit or Advanced Finance account, then activate it.")
+        hint.setStyleSheet("color: #7f8c8d;")
+        layout.addWidget(hint)
+
+        self.closed_table = QTableWidget(0, 6)
+        self.closed_table.setHorizontalHeaderLabels([
+            "Account", "Customer", "Detail", "Remaining", "Status", "Type"
+        ])
+        self.closed_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.closed_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        header = self.closed_table.horizontalHeader()
+        header.setStretchLastSection(True)
+        header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        layout.addWidget(self.closed_table)
+
+    def load_closed_accounts(self):
+        query = self.closed_search.text().strip() if hasattr(self, "closed_search") else ""
+        accounts = credit_ledger_service.get_closed_credit_accounts(query)
+        self.closed_table.setRowCount(0)
+        for acc in accounts:
+            row = self.closed_table.rowCount()
+            self.closed_table.insertRow(row)
+            values = [
+                acc["label"], acc["customer_name"], acc["detail"],
+                f"{acc['remaining']:,.2f}", acc["status"],
+                "Advanced Finance" if acc["kind"] == "finance" else "Old Running Credit",
+            ]
+            for col, text in enumerate(values):
+                item = QTableWidgetItem(str(text))
+                if col == 0:
+                    item.setData(Qt.ItemDataRole.UserRole, {"kind": acc["kind"], "id": acc["id"], "label": acc["label"]})
+                self.closed_table.setItem(row, col, item)
+
+    def activate_selected_closed_account(self):
+        row = self.closed_table.currentRow()
+        if row < 0:
+            QMessageBox.warning(self, "Activate Account", "Select a closed account first.")
+            return
+        item = self.closed_table.item(row, 0)
+        data = item.data(Qt.ItemDataRole.UserRole) if item else None
+        if not data:
+            QMessageBox.warning(self, "Activate Account", "Select a closed account first.")
+            return
+        confirm = QMessageBox.question(
+            self,
+            "Activate Account",
+            f"Activate closed account {data['label']}?",
+        )
+        if confirm != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            result = credit_ledger_service.activate_credit_account(data["kind"], data["id"])
+            QMessageBox.information(self, "Activate Account", f"{result['label']} is now {result['status']}.")
+            self.load_closed_accounts()
+            self.refresh_dashboard()
+        except Exception as exc:
+            QMessageBox.critical(self, "Activate Account", str(exc))
 
     # --- TAB: DUE ACCOUNTS ---
     def _setup_due_accounts_tab(self):

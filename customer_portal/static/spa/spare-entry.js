@@ -441,7 +441,9 @@
         sub('/custom-admin/finance-credit-ledger', 'fa-wallet', 'Finance Credit Ledger', false) +
         sub('/custom-admin/combined-credit-ledger', 'fa-layer-group', 'Combined Ledger', false) +
         sub('/custom-admin/manage/finance-installments', 'fa-calendar-day', 'Installments', false) +
-        sub('/custom-admin/manage/finance-ledger', 'fa-book', 'Ledger Entries', false)
+        sub('/custom-admin/manage/finance-ledger', 'fa-book', 'Ledger Entries', false) +
+        sub('/custom-admin/transactions', 'fa-history', 'Transactions', false) +
+        sub('/custom-admin/portal-auths', 'fa-user-shield', 'Portal Accounts', false)
       ),
       group('spare', 'fa-wrench', 'Spare Parts', true,
         sub(PATH + '/', 'fa-rupee-sign', 'Enter Amount', true) +
@@ -459,8 +461,6 @@
         sub('/custom-admin/manage/product-models', 'fa-cogs', 'Product Models', false) +
         sub('/custom-admin/captured-data', 'fa-camera', 'Captured Data', false)
       ),
-      '    <div class="sidebar-item flex items-center rounded-lg mb-1"><a href="/custom-admin/transactions" class="sidebar-link flex-1 flex items-center px-4 py-3 rounded-lg sidebar-root-link"><i class="fas fa-history w-6 mr-3"></i>Transactions</a></div>',
-      '    <div class="sidebar-item flex items-center rounded-lg mb-1"><a href="/custom-admin/portal-auths" class="sidebar-link flex-1 flex items-center px-4 py-3 rounded-lg sidebar-root-link"><i class="fas fa-user-shield w-6 mr-3"></i>Portal Accounts</a></div>',
       '  </nav>',
       '</aside>',
       '<main class="flex-1" id="spare-entry-main"><div class="p-4 md:p-8" id="spare-entry-standalone-host"></div></main>',

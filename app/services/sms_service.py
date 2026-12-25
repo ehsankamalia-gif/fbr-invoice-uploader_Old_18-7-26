@@ -976,7 +976,11 @@ class SMSService:
                 customer_name = f"Customer #{customer_id}"
             msg = tmpl.format(
                 customer=customer_name,
-                amount=float(getattr(installment, "paid_amount", 0.0) or 0.0),
+                amount=(
+                    float(getattr(installment, "paid_amount", 0.0) or 0.0)
+                    or float(getattr(installment, "penalty_amount", 0.0) or 0.0)
+                    or float(getattr(installment, "discount_amount", 0.0) or 0.0)
+                ),
                 sale_id=getattr(sale, "sale_id", "N/A") if sale else "N/A",
                 balance=float(getattr(sale, "remaining_balance", 0.0) or 0.0) if sale else 0.0
             )

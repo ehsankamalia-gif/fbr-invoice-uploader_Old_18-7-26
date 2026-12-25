@@ -47,6 +47,12 @@ export const getFinanceInstallment = (id) => api.get(`admin/manage/finance-insta
 export const createFinanceInstallment = (data) => api.post('admin/manage/finance-installments/', data).then((r) => r.data);
 export const updateFinanceInstallment = (id, data) => api.put(`admin/manage/finance-installments/${id}/`, data).then((r) => r.data);
 export const deleteFinanceInstallment = (id) => api.delete(`admin/manage/finance-installments/${id}/`);
+export const searchInstallmentBuyers = (q) =>
+  api.get('admin/manage/finance-installments/buyers/', { params: { q } }).then((r) => r.data);
+export const getInstallmentAccounts = (customerId, includeSaleId) =>
+  api.get('admin/manage/finance-installments/accounts/', {
+    params: { customer_id: customerId, include_sale_id: includeSaleId || undefined },
+  }).then((r) => r.data);
 
 // Finance Ledger
 export const listFinanceLedgerEntries = () => api.get('admin/manage/finance-ledger/').then((r) => r.data);
