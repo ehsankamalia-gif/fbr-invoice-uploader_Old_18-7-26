@@ -1,22 +1,33 @@
 import requests
 import logging
 from app.core.config import settings
+from app.core.evolution_config import evolution_settings
 
 logger = logging.getLogger(__name__)
+
+
+def _resolved_evolution():
+    """Use explicit Evolution env vars when set; otherwise the project defaults."""
+    url = (settings.EVOLUTION_API_URL or evolution_settings.API_URL or "").rstrip("/")
+    key = settings.EVOLUTION_API_KEY or evolution_settings.GLOBAL_API_KEY
+    instance = settings.EVOLUTION_INSTANCE_NAME or evolution_settings.INSTANCE_NAME
+    return url, key, instance
+
 
 class EvolutionAPIClient:
     def __init__(self):
         self.session = requests.Session()
+        self.api_url, self.api_key, self.instance_name = _resolved_evolution()
         # Support both casing for apikey header as different versions of Evolution API might expect different ones
         self.session.headers.update({
-            "apikey": settings.EVOLUTION_API_KEY,
-            "apiKey": settings.EVOLUTION_API_KEY
+            "apikey": self.api_key,
+            "apiKey": self.api_key
         })
 
     def get_connection_state(self):
         try:
             response = self.session.get(
-                f"{settings.EVOLUTION_API_URL}/instance/connectionState/{settings.EVOLUTION_INSTANCE_NAME}",
+                f"{self.api_url}/instance/connectionState/{self.instance_name}",
                 timeout=10
             )
             response.raise_for_status()
@@ -28,7 +39,7 @@ class EvolutionAPIClient:
         """Fetch the current QR code from the instance."""
         try:
             response = self.session.get(
-                f"{settings.EVOLUTION_API_URL}/instance/connect/{settings.EVOLUTION_INSTANCE_NAME}",
+                f"{self.api_url}/instance/connect/{self.instance_name}",
                 timeout=15
             )
             response.raise_for_status()
@@ -67,7 +78,7 @@ class EvolutionAPIClient:
             
             logger.info(f"Delivery Pipeline [INIT]: {clean_number}")
             response = self.session.post(
-                f"{settings.EVOLUTION_API_URL}/message/sendText/{settings.EVOLUTION_INSTANCE_NAME}",
+                f"{self.api_url}/message/sendText/{self.instance_name}",
                 json=payload,
                 timeout=25
             )
@@ -95,7 +106,7 @@ class EvolutionAPIClient:
                     "textMessage": {"text": text}
                 }
                 response = self.session.post(
-                    f"{settings.EVOLUTION_API_URL}/message/sendText/{settings.EVOLUTION_INSTANCE_NAME}",
+                    f"{self.api_url}/message/sendText/{self.instance_name}",
                     json=fallback_payload,
                     timeout=25
                 )
@@ -120,7 +131,7 @@ class EvolutionAPIClient:
         """Force logout the instance."""
         try:
             response = self.session.delete(
-                f"{settings.EVOLUTION_API_URL}/instance/logout/{settings.EVOLUTION_INSTANCE_NAME}",
+                f"{self.api_url}/instance/logout/{self.instance_name}",
                 timeout=15
             )
             response.raise_for_status()
@@ -143,7 +154,7 @@ class EvolutionAPIClient:
         try:
             payload = {"numbers": [clean_number]}
             response = self.session.post(
-                f"{settings.EVOLUTION_API_URL}/chat/whatsappNumbers/{settings.EVOLUTION_INSTANCE_NAME}",
+                f"{self.api_url}/chat/whatsappNumbers/{self.instance_name}",
                 json=payload,
                 timeout=15
             )

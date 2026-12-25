@@ -3,6 +3,7 @@ from django.urls import path
 from . import (
     api_views, api_crud_views, api_fbr_config_views, api_invoice_views,
     api_staff_views, api_parity_views, api_credit_sale_views,
+    api_inventory_scrape_views, api_communication_views,
 )
 
 urlpatterns = [
@@ -93,6 +94,13 @@ urlpatterns = [
     # --- Desktop parity modules ---
     path('admin/inventory/enhanced/', api_parity_views.inventory_enhanced_view, name='api_inventory_enhanced'),
     path('admin/inventory/export.csv', api_parity_views.inventory_export_csv_view, name='api_inventory_export_csv'),
+    path('admin/inventory/scrape/', api_inventory_scrape_views.inventory_scrape_defaults_view, name='api_inventory_scrape_defaults'),
+    path('admin/inventory/scrape/status/', api_inventory_scrape_views.inventory_scrape_status_view, name='api_inventory_scrape_status'),
+    path('admin/inventory/scrape/save-url/', api_inventory_scrape_views.inventory_scrape_save_url_view, name='api_inventory_scrape_save_url'),
+    path('admin/inventory/scrape/save-credentials/', api_inventory_scrape_views.inventory_scrape_save_credentials_view, name='api_inventory_scrape_save_credentials'),
+    path('admin/inventory/scrape/launch/', api_inventory_scrape_views.inventory_scrape_launch_view, name='api_inventory_scrape_launch'),
+    path('admin/inventory/scrape/run/', api_inventory_scrape_views.inventory_scrape_run_view, name='api_inventory_scrape_run'),
+    path('admin/inventory/scrape/import/', api_inventory_scrape_views.inventory_scrape_import_view, name='api_inventory_scrape_import'),
 
     path('admin/prices/', api_parity_views.PriceListCreateView.as_view(), name='api_prices'),
     path('admin/prices/<int:pk>/', api_parity_views.PriceDetailView.as_view(), name='api_price_detail'),
@@ -116,4 +124,23 @@ urlpatterns = [
     path('admin/credit-sales/chassis/', api_credit_sale_views.credit_sale_chassis_view, name='api_credit_sale_chassis'),
     path('admin/credit-sales/', api_credit_sale_views.credit_sale_create_view, name='api_credit_sale_create'),
     path('admin/credit-accounts/activate/', api_credit_sale_views.credit_account_activate_view, name='api_credit_account_activate'),
+
+    # --- Communication: SMS and WhatsApp (shared with the desktop app) ---
+    path('admin/sms/config/', api_communication_views.sms_config_view, name='api_sms_config'),
+    path('admin/sms/config/test-connection/', api_communication_views.sms_test_connection_view, name='api_sms_test_connection'),
+    path('admin/sms/config/test-send/', api_communication_views.sms_test_send_view, name='api_sms_test_send'),
+    path('admin/sms/template.xlsx', api_communication_views.sms_template_download_view, name='api_sms_template'),
+    path('admin/sms/bulk/preview/', api_communication_views.sms_bulk_preview_view, name='api_sms_bulk_preview'),
+    path('admin/sms/bulk/start/', api_communication_views.sms_bulk_start_view, name='api_sms_bulk_start'),
+    path('admin/sms/campaigns/', api_communication_views.sms_campaigns_view, name='api_sms_campaigns'),
+    path('admin/sms/campaigns/<int:campaign_id>/', api_communication_views.sms_campaign_detail_view, name='api_sms_campaign_detail'),
+    path('admin/sms/campaigns/<int:campaign_id>/action/', api_communication_views.sms_campaign_action_view, name='api_sms_campaign_action'),
+    path('admin/whatsapp/status/', api_communication_views.whatsapp_status_view, name='api_whatsapp_status'),
+    path('admin/whatsapp/reset/', api_communication_views.whatsapp_reset_view, name='api_whatsapp_reset'),
+    path('admin/whatsapp/test/', api_communication_views.whatsapp_test_view, name='api_whatsapp_test'),
+    path('admin/whatsapp/preview/', api_communication_views.whatsapp_preview_view, name='api_whatsapp_preview'),
+    path('admin/whatsapp/campaigns/', api_communication_views.whatsapp_campaigns_view, name='api_whatsapp_campaigns'),
+    path('admin/whatsapp/campaigns/start/', api_communication_views.whatsapp_campaign_start_view, name='api_whatsapp_campaign_start'),
+    path('admin/whatsapp/campaigns/<int:campaign_id>/', api_communication_views.whatsapp_campaign_detail_view, name='api_whatsapp_campaign_detail'),
+    path('admin/whatsapp/campaigns/<int:campaign_id>/action/', api_communication_views.whatsapp_campaign_action_view, name='api_whatsapp_campaign_action'),
 ]

@@ -20,6 +20,7 @@ import CustomerLedgerView from '../views/admin/CustomerLedgerView.vue';
 import SalesView from '../views/admin/SalesView.vue';
 import AdminPaymentsView from '../views/admin/PaymentsView.vue';
 import InventoryView from '../views/admin/InventoryView.vue';
+import InventoryImportView from '../views/admin/InventoryImportView.vue';
 import TransactionsView from '../views/admin/TransactionsView.vue';
 import OldCreditLedgerView from '../views/admin/OldCreditLedgerView.vue';
 import FinanceCreditLedgerView from '../views/admin/FinanceCreditLedgerView.vue';
@@ -57,6 +58,11 @@ import QuotationsView from '../views/admin/QuotationsView.vue';
 import SalesReportsView from '../views/admin/SalesReportsView.vue';
 import PrintDocumentView from '../views/admin/PrintDocumentView.vue';
 import CreditSaleEntryView from '../views/admin/CreditSaleEntryView.vue';
+import SmsConfigView from '../views/admin/SmsConfigView.vue';
+import SmsBulkView from '../views/admin/SmsBulkView.vue';
+import SmsCampaignsView from '../views/admin/SmsCampaignsView.vue';
+import WhatsAppConnectionView from '../views/admin/WhatsAppConnectionView.vue';
+import WhatsAppCampaignsView from '../views/admin/WhatsAppCampaignsView.vue';
 
 const routes = [
   { path: '/', redirect: '/login' },
@@ -91,6 +97,7 @@ const routes = [
       { path: 'credit-sale-entry', name: 'admin-credit-sale-entry', component: CreditSaleEntryView, meta: { perms: ['manage_finance_sales', 'view_sales'] } },
       { path: 'payments', name: 'admin-payments', component: AdminPaymentsView, meta: { perm: 'view_payments' } },
       { path: 'inventory', name: 'admin-inventory', component: InventoryView, meta: { perm: 'view_inventory' } },
+      { path: 'inventory/import', name: 'admin-inventory-import', component: InventoryImportView, meta: { perm: 'manage_inventory' } },
       { path: 'transactions', name: 'admin-transactions', component: TransactionsView, meta: { perm: 'view_transactions' } },
       { path: 'old-credit-ledger', name: 'admin-old-credit-ledger', component: OldCreditLedgerView, meta: { perm: 'view_old_credit_ledger' } },
       { path: 'finance-credit-ledger', name: 'admin-finance-credit-ledger', component: FinanceCreditLedgerView, meta: { perm: 'view_finance_credit_ledger' } },
@@ -137,6 +144,12 @@ const routes = [
       { path: 'quotations', name: 'admin-quotations', component: QuotationsView, meta: { perm: 'view_quotations' } },
       { path: 'sales-reports', name: 'admin-sales-reports', component: SalesReportsView, meta: { perm: 'view_sales_reports' } },
       { path: 'print-document', name: 'admin-print-document', component: PrintDocumentView, meta: { perm: 'view_print_document' } },
+
+      { path: 'sms-config', name: 'admin-sms-config', component: SmsConfigView, meta: { perms: ['view_sms', 'manage_sms'] } },
+      { path: 'sms-bulk', name: 'admin-sms-bulk', component: SmsBulkView, meta: { perm: 'manage_sms' } },
+      { path: 'sms-campaigns', name: 'admin-sms-campaigns', component: SmsCampaignsView, meta: { perms: ['view_sms', 'manage_sms'] } },
+      { path: 'whatsapp-connection', name: 'admin-whatsapp-connection', component: WhatsAppConnectionView, meta: { perms: ['view_whatsapp', 'manage_whatsapp'] } },
+      { path: 'whatsapp-campaigns', name: 'admin-whatsapp-campaigns', component: WhatsAppCampaignsView, meta: { perms: ['view_whatsapp', 'manage_whatsapp'] } },
 
       { path: 'portal-auths', name: 'admin-portal-accounts', component: PortalAccountsView, meta: { perm: 'view_portal_accounts' } },
       { path: 'portal-auths/create', name: 'admin-portal-account-create', component: PortalAccountFormView, meta: { perm: 'manage_portal_accounts' } },

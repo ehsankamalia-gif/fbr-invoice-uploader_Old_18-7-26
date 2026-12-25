@@ -461,6 +461,13 @@
         sub('/custom-admin/manage/product-models', 'fa-cogs', 'Product Models', false) +
         sub('/custom-admin/captured-data', 'fa-camera', 'Captured Data', false)
       ),
+      group('communication', 'fa-comments', 'Communication', false,
+        sub('/custom-admin/sms-config', 'fa-sms', 'SMS Configuration', false) +
+        sub('/custom-admin/sms-bulk', 'fa-paper-plane', 'Bulk SMS', false) +
+        sub('/custom-admin/sms-campaigns', 'fa-list', 'SMS Campaigns', false) +
+        sub('/custom-admin/whatsapp-connection', 'fa-comment-dots', 'WhatsApp Connection', false) +
+        sub('/custom-admin/whatsapp-campaigns', 'fa-bullhorn', 'WhatsApp Campaigns', false)
+      ),
       '  </nav>',
       '</aside>',
       '<main class="flex-1" id="spare-entry-main"><div class="p-4 md:p-8" id="spare-entry-standalone-host"></div></main>',

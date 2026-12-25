@@ -35,6 +35,7 @@ const RELATED_ROUTES = {
   'admin-manage-finance-installments': ['admin-manage-finance-installment-create', 'admin-manage-finance-installment-edit'],
   'admin-manage-finance-ledger': ['admin-manage-finance-ledger-create', 'admin-manage-finance-ledger-edit'],
   'admin-dealers': ['admin-dealer-create', 'admin-dealer-edit'],
+  'admin-inventory': ['admin-inventory-import', 'admin-manage-motorcycle-create', 'admin-manage-motorcycle-edit'],
   'admin-customers': ['admin-customer-summary', 'admin-customer-detail', 'admin-customer-ledger'],
   'admin-manage-customers': ['admin-manage-customer-create', 'admin-manage-customer-edit'],
   'admin-manage-product-models': ['admin-manage-product-model-create', 'admin-manage-product-model-edit'],
@@ -134,10 +135,20 @@ const defaultMainItems = [
       { perm: 'view_captured_data', label: 'Captured Data', icon: 'fas fa-camera', routeName: 'admin-captured-data' },
     ],
   },
+  {
+    type: 'group', label: 'Communication', icon: 'fas fa-comments', openKey: 'communication',
+    children: [
+      { perms: ['view_sms', 'manage_sms'], label: 'SMS Configuration', icon: 'fas fa-sms', routeName: 'admin-sms-config' },
+      { perm: 'manage_sms', label: 'Bulk SMS', icon: 'fas fa-paper-plane', routeName: 'admin-sms-bulk' },
+      { perms: ['view_sms', 'manage_sms'], label: 'SMS Campaigns', icon: 'fas fa-list', routeName: 'admin-sms-campaigns' },
+      { perms: ['view_whatsapp', 'manage_whatsapp'], label: 'WhatsApp Connection', icon: 'fab fa-whatsapp', routeName: 'admin-whatsapp-connection' },
+      { perms: ['view_whatsapp', 'manage_whatsapp'], label: 'WhatsApp Campaigns', icon: 'fas fa-bullhorn', routeName: 'admin-whatsapp-campaigns' },
+    ],
+  },
 ];
 
 // Bump when default menu grouping changes so saved drag order does not hide the update.
-const ORDER_KEY = 'admin_sidebar_order_v7';
+const ORDER_KEY = 'admin_sidebar_order_v8';
 
 function readOrder() {
   try {

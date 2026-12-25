@@ -7,6 +7,15 @@ export const inventoryExportUrl = (params = {}) => {
   return `/api/admin/inventory/export.csv${qs ? `?${qs}` : ''}`;
 };
 
+export const getInventoryScrapeDefaults = () => api.get('admin/inventory/scrape/').then((r) => r.data);
+export const getInventoryScrapeStatus = () => api.get('admin/inventory/scrape/status/').then((r) => r.data);
+export const saveInventoryScrapeUrl = (url) => api.post('admin/inventory/scrape/save-url/', { url }).then((r) => r.data);
+export const saveInventoryScrapeCredentials = (data) =>
+  api.post('admin/inventory/scrape/save-credentials/', data).then((r) => r.data);
+export const launchInventoryScrape = (data) => api.post('admin/inventory/scrape/launch/', data).then((r) => r.data);
+export const runInventoryScrape = (data) => api.post('admin/inventory/scrape/run/', data).then((r) => r.data);
+export const importInventoryScrape = (data) => api.post('admin/inventory/scrape/import/', data).then((r) => r.data);
+
 export const listPrices = (params) => api.get('admin/prices/', { params }).then((r) => r.data);
 export const getPrice = (id) => api.get(`admin/prices/${id}/`).then((r) => r.data);
 export const createPrice = (data) => api.post('admin/prices/', data).then((r) => r.data);

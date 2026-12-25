@@ -94,6 +94,11 @@ onMounted(async () => {
         >
           <i class="fas fa-plus mr-2"></i>Add Motorcycle
         </router-link>
+        <router-link
+          v-if="auth.can('manage_inventory')"
+          :to="{ name: 'admin-inventory-import' }"
+          class="px-4 py-2 bg-slate-900 text-white rounded-lg"
+        >Sync & Capture</router-link>
         <button @click="exportCsv" class="px-4 py-2 border rounded-lg bg-white">Export CSV</button>
         <router-link
           v-if="auth.can('view_captured_data')"

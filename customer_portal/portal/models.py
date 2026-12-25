@@ -43,6 +43,10 @@ STAFF_MODULES = [
     ('manage_quotations', 'Create/cancel sales quotations'),
     ('view_sales_reports', 'View sales & FBR submission reports'),
     ('view_print_document', 'Lookup and reprint FBR invoices by chassis'),
+    ('view_sms', 'View SMS configuration and campaigns'),
+    ('manage_sms', 'Edit SMS settings and run SMS campaigns'),
+    ('view_whatsapp', 'View WhatsApp connection and campaigns'),
+    ('manage_whatsapp', 'Connect WhatsApp and run WhatsApp campaigns'),
 ]
 
 
@@ -715,4 +719,117 @@ class QuotationCounter(models.Model):
 
     class Meta:
         db_table = 'quotation_counters'
+        managed = False
+
+
+class SMSConfiguration(models.Model):
+    """Shared SMS gateway settings used by both the desktop app and this portal."""
+
+    id = models.IntegerField(primary_key=True)
+    is_enabled = models.BooleanField(default=False)
+    gateway_type = models.CharField(max_length=20, default='WIFI')
+    gateway_ip = models.CharField(max_length=100, null=True, blank=True)
+    gateway_port = models.CharField(max_length=10, default='8080')
+    use_https = models.BooleanField(default=False)
+    api_url = models.CharField(max_length=255, null=True, blank=True)
+    cloud_username = models.CharField(max_length=100, null=True, blank=True)
+    cloud_password = models.CharField(max_length=100, null=True, blank=True)
+    gateway_username = models.CharField(max_length=100, null=True, blank=True)
+    gateway_password = models.CharField(max_length=100, null=True, blank=True)
+    api_key = models.CharField(max_length=100, null=True, blank=True)
+    delay_seconds = models.IntegerField(default=5)
+    invoice_template = models.CharField(max_length=500, null=True, blank=True)
+    booking_template = models.CharField(max_length=500, null=True, blank=True)
+    otp_template = models.CharField(max_length=500, null=True, blank=True)
+    owner_phone_number = models.CharField(max_length=20, null=True, blank=True)
+    spare_ledger_credit_template = models.CharField(max_length=500, null=True, blank=True)
+    spare_ledger_debit_template = models.CharField(max_length=500, null=True, blank=True)
+    credit_sale_template = models.CharField(max_length=500, null=True, blank=True)
+    credit_payment_template = models.CharField(max_length=500, null=True, blank=True)
+    finance_sale_template = models.CharField(max_length=500, null=True, blank=True)
+    finance_installment_template = models.CharField(max_length=500, null=True, blank=True)
+    invoice_sms_enabled = models.BooleanField(default=True)
+    booking_sms_enabled = models.BooleanField(default=True)
+    spare_credit_sms_enabled = models.BooleanField(default=True)
+    spare_debit_sms_enabled = models.BooleanField(default=True)
+    credit_sale_payment_sms_enabled = models.BooleanField(default=True)
+    finance_sale_installment_sms_enabled = models.BooleanField(default=True)
+    updated_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = 'sms_configurations'
+        managed = False
+
+
+class SMSCampaign(models.Model):
+    """Shared SMS/WhatsApp campaign header."""
+
+    id = models.IntegerField(primary_key=True)
+    name = models.CharField(max_length=100, unique=True)
+    template = models.CharField(max_length=1000)
+    channel = models.CharField(max_length=20, default='SMS')
+    total_recipients = models.IntegerField(default=0)
+    sent_count = models.IntegerField(default=0)
+    failed_count = models.IntegerField(default=0)
+    status = models.CharField(max_length=20, default='PENDING')
+    error_message = models.CharField(max_length=500, null=True, blank=True)
+    excel_file_path = models.CharField(max_length=255, null=True, blank=True)
+    merge_fields = models.JSONField(null=True, blank=True)
+    scheduled_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField()
+    started_at = models.DateTimeField(null=True, blank=True)
+    paused_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    is_deleted = models.BooleanField(default=False)
+    deleted_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = 'sms_campaigns'
+        managed = False
+
+
+class SMSQueue(models.Model):
+    """One outbound SMS or WhatsApp message."""
+
+    id = models.IntegerField(primary_key=True)
+    campaign = models.ForeignKey(
+        SMSCampaign, on_delete=models.DO_NOTHING, db_column='campaign_id',
+        null=True, blank=True, related_name='messages',
+    )
+    channel = models.CharField(max_length=20, default='SMS')
+    phone_number = models.CharField(max_length=20)
+    recipient_name = models.CharField(max_length=100, null=True, blank=True)
+    message = models.CharField(max_length=1000)
+    status = models.CharField(max_length=20, default='PENDING')
+    retry_count = models.IntegerField(default=0)
+    max_retries = models.IntegerField(default=3)
+    next_retry_at = models.DateTimeField(null=True, blank=True)
+    retry_history = models.JSONField(null=True, blank=True)
+    error_message = models.CharField(max_length=255, null=True, blank=True)
+    invoice_id = models.IntegerField(null=True, blank=True)
+    is_read = models.BooleanField(default=False)
+    read_at = models.DateTimeField(null=True, blank=True)
+    response_received = models.BooleanField(default=False)
+    last_response = models.CharField(max_length=500, null=True, blank=True)
+    created_at = models.DateTimeField()
+    sent_at = models.DateTimeField(null=True, blank=True)
+    scheduled_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = 'sms_queue'
+        managed = False
+
+
+class AuditLog(models.Model):
+    id = models.IntegerField(primary_key=True)
+    user_id = models.IntegerField(null=True, blank=True)
+    action = models.CharField(max_length=50)
+    resource_type = models.CharField(max_length=50)
+    resource_id = models.IntegerField()
+    details = models.JSONField(null=True, blank=True)
+    ip_address = models.CharField(max_length=45, null=True, blank=True)
+    created_at = models.DateTimeField()
+
+    class Meta:
+        db_table = 'audit_logs'
         managed = False
