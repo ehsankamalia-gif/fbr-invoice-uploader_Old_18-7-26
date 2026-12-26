@@ -27,6 +27,7 @@ const message = ref('');
 const error = ref('');
 const items = ref([]);
 const notice = ref('');
+const importResult = ref(null);
 let pollTimer = null;
 
 const launchLabel = computed(() => (browserReady.value ? '1. Connect & Login' : '1. Launch Browser'));
@@ -107,7 +108,7 @@ async function launchBrowser() {
     applyStatus(data);
     startPolling();
   } catch (e) {
-    error.value = e.response?.data?.detail || 'Browser launch failed.';
+    error.value = e.response?.data?.detail || e.message || 'Browser launch failed.';
   }
 }
 
@@ -125,17 +126,19 @@ async function scrapePage() {
 
 async function importItems() {
   if (!items.value.length) return;
-  if (!confirm(`Import ${items.value.length} scraped motorcycles into inventory?`)) return;
+  if (!confirm(`Import ${items.value.length} scraped motorcycles into inventory?\n\nChassis numbers already in stock will not be imported.`)) return;
   notice.value = '';
   error.value = '';
+  importResult.value = null;
   try {
     const data = await importInventoryScrape({
       year: year.value,
       cost_price: costPrice.value,
       sale_price: salePrice.value,
     });
+    importResult.value = data;
     notice.value = data.message;
-    router.push({ name: 'admin-inventory' });
+    window.dispatchEvent(new CustomEvent('inventory-import-summary', { detail: data }));
   } catch (e) {
     error.value = e.response?.data?.detail || 'Import failed.';
   }
@@ -229,9 +232,91 @@ onUnmounted(stopPolling);
         >{{ scrapeLabel }}</button>
       </div>
 
-      <p v-if="message" class="text-sm text-blue-700">{{ message }}</p>
-      <p v-if="notice" class="text-sm text-green-700">{{ notice }}</p>
-      <p v-if="error" class="text-sm text-red-600">{{ error }}</p>
+      <p v-if="message" class="text-sm text-blue-700 font-semibold">{{ message }}</p>
+      <p v-if="notice" class="text-sm text-green-700 font-semibold">{{ notice }}</p>
+      <p v-if="error" class="p-3 bg-red-50 text-red-700 rounded-lg font-semibold">{{ error }}</p>
+    </div>
+
+    <div v-if="importResult" class="bg-white rounded-xl p-6 card-shadow mb-6">
+      <div class="flex flex-wrap items-start justify-between gap-3 mb-5">
+        <div>
+          <h2 class="text-xl font-bold text-gray-800">Import Summary</h2>
+          <p class="text-gray-600 mt-1">{{ importResult.message }}</p>
+        </div>
+        <button type="button" class="px-4 py-2 bg-blue-600 text-white font-semibold rounded-lg" @click="router.push({ name: 'admin-inventory' })">
+          View Motorcycle Stock
+        </button>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+        <div class="rounded-xl p-4 border-l-4 border-green-500 bg-green-50">
+          <p class="text-xs font-bold uppercase tracking-wide text-gray-500">Added to inventory</p>
+          <p class="text-3xl font-extrabold text-green-700">{{ importResult.imported || 0 }}</p>
+        </div>
+        <div class="rounded-xl p-4 border-l-4 border-amber-500 bg-amber-50">
+          <p class="text-xs font-bold uppercase tracking-wide text-gray-500">Already in inventory</p>
+          <p class="text-3xl font-extrabold text-amber-700">{{ importResult.already_in_inventory || 0 }}</p>
+        </div>
+        <div class="rounded-xl p-4 border-l-4 border-gray-400 bg-gray-50">
+          <p class="text-xs font-bold uppercase tracking-wide text-gray-500">Incomplete records</p>
+          <p class="text-3xl font-extrabold text-gray-700">{{ importResult.incomplete || 0 }}</p>
+        </div>
+      </div>
+
+      <h3 class="font-semibold text-gray-800 mb-2">Imported chassis</h3>
+      <div class="overflow-x-auto mb-6">
+        <table class="w-full text-sm">
+          <thead>
+            <tr class="text-left text-gray-500 border-b">
+              <th class="py-2 pr-2">Sr.</th>
+              <th class="py-2 pr-2">Chassis</th>
+              <th class="py-2 pr-2">Engine</th>
+              <th class="py-2 pr-2">Model</th>
+              <th class="py-2 pr-2">Color</th>
+              <th class="py-2">Purchase Order</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="(row, index) in (importResult.imported_items || [])" :key="row.chassis_number" class="border-b border-gray-100">
+              <td class="py-2 pr-2 text-gray-500">{{ index + 1 }}</td>
+              <td class="py-2 pr-2 font-bold">{{ row.chassis_number }}</td>
+              <td class="py-2 pr-2">{{ row.engine_number || '—' }}</td>
+              <td class="py-2 pr-2">{{ row.model_code || '—' }}</td>
+              <td class="py-2 pr-2">{{ row.color_code || '—' }}</td>
+              <td class="py-2">{{ row.purchase_order || '—' }}</td>
+            </tr>
+            <tr v-if="!(importResult.imported_items || []).length">
+              <td colspan="6" class="py-6 text-center text-gray-500">No new chassis were added.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 class="font-semibold text-gray-800 mb-2">Not imported</h3>
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead>
+            <tr class="text-left text-gray-500 border-b">
+              <th class="py-2 pr-2">Sr.</th>
+              <th class="py-2 pr-2">Chassis</th>
+              <th class="py-2 pr-2">Engine</th>
+              <th class="py-2 pr-2">Model</th>
+              <th class="py-2">Reason</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="(row, index) in (importResult.skipped_items || [])" :key="`${row.chassis_number}-${index}`" class="border-b border-gray-100">
+              <td class="py-2 pr-2 text-gray-500">{{ index + 1 }}</td>
+              <td class="py-2 pr-2 font-semibold">{{ row.chassis_number || '—' }}</td>
+              <td class="py-2 pr-2">{{ row.engine_number || '—' }}</td>
+              <td class="py-2 pr-2">{{ row.model_code || '—' }}</td>
+              <td class="py-2 text-amber-800">{{ row.reason }}</td>
+            </tr>
+            <tr v-if="!(importResult.skipped_items || []).length">
+              <td colspan="5" class="py-6 text-center text-gray-500">Every scraped unit was new and was imported.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </div>
 
     <div class="bg-white rounded-xl p-6 card-shadow">

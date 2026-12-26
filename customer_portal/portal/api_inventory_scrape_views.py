@@ -32,7 +32,10 @@ def inventory_scrape_save_url_view(request):
 @permission_classes([HasPortalPermission("manage_inventory")])
 def inventory_scrape_save_credentials_view(request):
     data = request.data or {}
-    return Response(scrape.save_credentials(data.get("username"), data.get("password")))
+    try:
+        return Response(scrape.save_credentials(data.get("username"), data.get("password")))
+    except (ValueError, RuntimeError) as exc:
+        return Response({"detail": str(exc)}, status=400)
 
 
 @api_view(["POST"])
@@ -41,7 +44,7 @@ def inventory_scrape_launch_view(request):
     data = request.data or {}
     try:
         return Response(scrape.start_login(data.get("url"), data.get("username"), data.get("password")))
-    except ValueError as exc:
+    except (ValueError, RuntimeError) as exc:
         return Response({"detail": str(exc)}, status=400)
 
 

@@ -211,13 +211,23 @@ class FormCaptureService:
         """
         if not self.is_running:
             self.start_capture_session()
-            # Allow some time for thread start
-            time.sleep(1)
-            
+        deadline = time.time() + 60
+        while time.time() < deadline:
+            if self.page is not None:
+                break
+            if self.thread and not self.thread.is_alive() and self.page is None:
+                raise RuntimeError("Dealer browser failed to start. Check capture_debug.log.")
+            time.sleep(0.25)
+        else:
+            raise RuntimeError("Dealer browser is taking too long to start.")
+
         result_queue = queue.Queue()
         self.task_queue.put((callback, result_queue))
-        
-        result = result_queue.get()
+
+        try:
+            result = result_queue.get(timeout=120)
+        except queue.Empty:
+            raise RuntimeError("The dealer browser did not respond. Close any stuck Chrome windows and try Launch Browser again.")
         if isinstance(result, Exception):
             raise result
         return result
@@ -234,18 +244,28 @@ class FormCaptureService:
                 
                 _capture_logger.info(f"Launching persistent browser context at {user_data_dir.absolute()}")
                 
-                # Launch persistent context to preserve history and passwords
-                # Using channel="chrome" to use the actual Chrome browser if installed
-                self.context = p.chromium.launch_persistent_context(
+                # Launch persistent context to preserve history and passwords.
+                # Prefer installed Chrome; fall back to Playwright Chromium so
+                # the portal "Launch Browser" button still opens a window.
+                launch_kwargs = dict(
                     user_data_dir=str(user_data_dir.absolute()),
-                    channel="chrome", # Use actual Chrome browser
                     headless=False,
                     args=[
-                        "--disable-blink-features=AutomationControlled", # Help bypass bot detection
-                        "--start-maximized"
+                        "--disable-blink-features=AutomationControlled",
+                        "--start-maximized",
                     ],
-                    no_viewport=True # Allow window to be maximized
+                    no_viewport=True,
                 )
+                try:
+                    self.context = p.chromium.launch_persistent_context(
+                        channel="chrome",
+                        **launch_kwargs,
+                    )
+                except Exception as chrome_exc:
+                    _capture_logger.warning(
+                        f"Chrome channel failed ({chrome_exc}); launching Playwright Chromium instead"
+                    )
+                    self.context = p.chromium.launch_persistent_context(**launch_kwargs)
                 
                 self.browser = self.context.browser # Note: browser might be None for persistent context
                 

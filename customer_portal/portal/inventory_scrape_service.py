@@ -7,13 +7,11 @@ Import Inventory from Web dialog.
 from __future__ import annotations
 
 import threading
+import time
 from urllib.parse import urlparse
 
 from django.db import transaction
-from django.db.models import Q
 
-from app.services.scraper_service import HondaScraper
-from app.services.settings_service import settings_service
 from app.utils.url_manager import UrlManager
 
 from .db_utils import refresh_pk_after_insert
@@ -43,6 +41,14 @@ def _browser_ready():
 def _get_scraper():
     global _scraper
     if _scraper is None:
+        try:
+            from app.services.scraper_service import HondaScraper
+        except ImportError as exc:
+            raise RuntimeError(
+                "Playwright is not installed on this Office PC, so the dealer browser cannot start. "
+                "In customer_portal run: venv\\Scripts\\python.exe -m pip install playwright "
+                "&& venv\\Scripts\\python.exe -m playwright install chromium"
+            ) from exc
         _scraper = HondaScraper()
     return _scraper
 
@@ -109,7 +115,11 @@ def save_url(url):
 def save_credentials(username, password):
     username = (username or "").strip()
     password = password or ""
-    settings_service.save_honda_credentials(username, password)
+    try:
+        from app.services.settings_service import settings_service
+        settings_service.save_honda_credentials(username, password)
+    except Exception as exc:
+        raise RuntimeError(f"Credentials could not be saved: {exc}") from exc
     return {"message": "Credentials saved."}
 
 
@@ -135,7 +145,24 @@ def start_login(url, username, password):
 
     def worker():
         try:
-            _get_scraper().login(url, username=username, password=password)
+            scraper = _get_scraper()
+            capture = scraper.capture_service
+            if not capture.is_running:
+                capture.start_capture_session(url)
+            deadline = time.time() + 60
+            while time.time() < deadline:
+                if capture.page is not None:
+                    break
+                thread = capture.thread
+                if thread and not thread.is_alive() and capture.page is None:
+                    raise RuntimeError(
+                        "The dealer browser closed before it finished opening. "
+                        "Install Chrome or Playwright Chromium on this Office PC and try again."
+                    )
+                time.sleep(0.25)
+            else:
+                raise RuntimeError("The dealer browser is taking too long to open.")
+            scraper.login(url, username=username, password=password)
             _set(
                 phase="ready",
                 busy=False,
@@ -223,6 +250,19 @@ def status():
     return _snapshot()
 
 
+def _import_row(item, reason=None):
+    row = {
+        "purchase_order": (item.get("purchase_order") or "").strip() or None,
+        "model_code": (item.get("model_code") or "").strip() or None,
+        "color_code": (item.get("color_code") or "").strip().upper() or None,
+        "engine_number": (item.get("engine_number") or "").strip().upper() or None,
+        "chassis_number": (item.get("chassis_number") or "").strip().upper() or None,
+    }
+    if reason:
+        row["reason"] = reason
+    return row
+
+
 def import_items(year, cost_price, sale_price):
     try:
         year = int(year)
@@ -238,17 +278,40 @@ def import_items(year, cost_price, sale_price):
     if not items:
         raise ValueError("Scrape inventory before importing.")
 
-    imported = 0
-    skipped = 0
+    chassis_list = [
+        (item.get("chassis_number") or "").strip().upper()
+        for item in items
+        if (item.get("chassis_number") or "").strip()
+    ]
+    engine_list = [
+        (item.get("engine_number") or "").strip().upper()
+        for item in items
+        if (item.get("engine_number") or "").strip()
+    ]
+    existing_chassis = set(
+        Motorcycle.objects.filter(chassis_number__in=chassis_list).values_list("chassis_number", flat=True)
+    )
+    existing_engines = set(
+        Motorcycle.objects.filter(engine_number__in=engine_list).values_list("engine_number", flat=True)
+    )
+
+    imported_items = []
+    skipped_items = []
+    seen_chassis = set()
+    seen_engines = set()
+
     with transaction.atomic():
         for item in items:
             chassis = (item.get("chassis_number") or "").strip().upper()
             engine = (item.get("engine_number") or "").strip().upper()
             if not chassis or not engine:
-                skipped += 1
+                skipped_items.append(_import_row(item, "Missing chassis or engine number"))
                 continue
-            if Motorcycle.objects.filter(Q(chassis_number=chassis) | Q(engine_number=engine)).exists():
-                skipped += 1
+            if chassis in existing_chassis or chassis in seen_chassis:
+                skipped_items.append(_import_row(item, "Chassis already in inventory"))
+                continue
+            if engine in existing_engines or engine in seen_engines:
+                skipped_items.append(_import_row(item, "Engine already in inventory"))
                 continue
 
             model_name = (item.get("model_code") or "").strip() or "UNKNOWN"
@@ -275,10 +338,36 @@ def import_items(year, cost_price, sale_price):
             )
             bike.save()
             refresh_pk_after_insert(bike)
-            imported += 1
+
+            imported_items.append(_import_row(item))
+            seen_chassis.add(chassis)
+            seen_engines.add(engine)
+            existing_chassis.add(chassis)
+            existing_engines.add(engine)
+
+    imported = len(imported_items)
+    skipped = len(skipped_items)
+    already = sum(
+        1 for row in skipped_items
+        if row.get("reason", "").startswith(("Chassis already", "Engine already"))
+    )
+    incomplete = skipped - already
+    if imported and skipped:
+        message = (
+            f"Import complete. {imported} motorcycle(s) added to inventory. "
+            f"{skipped} record(s) were not imported."
+        )
+    elif imported:
+        message = f"Import complete. {imported} motorcycle(s) added to inventory."
+    else:
+        message = "No motorcycles were imported. Every scraped chassis is already in inventory or incomplete."
 
     return {
         "imported": imported,
         "skipped": skipped,
-        "message": f"Successfully imported {imported} motorcycles. Skipped {skipped} duplicates.",
+        "already_in_inventory": already,
+        "incomplete": incomplete,
+        "message": message,
+        "imported_items": imported_items,
+        "skipped_items": skipped_items,
     }
