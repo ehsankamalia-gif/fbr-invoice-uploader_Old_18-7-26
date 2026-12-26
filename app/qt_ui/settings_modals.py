@@ -1030,8 +1030,8 @@ class BackupSettingsDialog(BaseSettingsDialog):
         header_actions.addWidget(self.manual_backup_btn)
 
         self.manual_format = QComboBox()
-        self.manual_format.addItems(["Encrypted (.enc)", "Unencrypted (.zip)"])
-        self.manual_format.setFixedWidth(170)
+        self.manual_format.addItems(["Encrypted (.enc)", "Unencrypted (.zip)", "SQL (.sql)"])
+        self.manual_format.setFixedWidth(190)
         header_actions.addWidget(self.manual_format)
         
         self.restore_btn = QPushButton("📂 Restore from File...")
@@ -1246,7 +1246,12 @@ class BackupSettingsDialog(BaseSettingsDialog):
         self.manual_backup_btn.setEnabled(False)
         self.manual_backup_btn.setText("⏳ Backing up...")
         fmt_text = (self.manual_format.currentText() or "").lower()
-        fmt = "enc" if ".enc" in fmt_text else "zip"
+        if ".sql" in fmt_text:
+            fmt = "sql"
+        elif ".enc" in fmt_text:
+            fmt = "enc"
+        else:
+            fmt = "zip"
         self.worker = BackupWorker(output_format=fmt)
         self.worker.finished.connect(self._handle_backup_result)
         self.worker.start()

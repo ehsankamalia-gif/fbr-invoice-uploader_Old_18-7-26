@@ -28,11 +28,21 @@ const backups = ref([]);
 const encryption = ref({ encrypt: true, active_key_id: '', key_count: 0 });
 const database = ref('');
 const job = ref({ busy: false, action: '', message: '', error: '' });
+const pollFailures = ref(0);
 const page = ref(1);
 const pageSize = ref(10);
 const restoreName = ref('');
 const restoreConfirm = ref('');
 const uploadConfirm = ref('');
+const dismissedRestore = ref('');
+const restorePanel = ref({
+  active: false,
+  percent: 0,
+  label: '',
+  done: false,
+  doneMessage: '',
+  error: '',
+});
 const exportPass = ref('');
 const exportConfirm = ref('');
 const importPass = ref('');
@@ -69,11 +79,14 @@ function applyOverview(data) {
   form.backup_time = config.backup_time || '00:00';
   form.retention_days = config.retention_days || 30;
   form.encrypt = config.encrypt !== false;
-  format.value = form.encrypt ? 'enc' : 'zip';
+  if (!['enc', 'zip', 'sql'].includes(format.value)) {
+    format.value = form.encrypt ? 'enc' : 'zip';
+  }
   encryption.value = data.encryption || encryption.value;
   backups.value = data.backups || [];
   database.value = data.database || '';
   job.value = data.job || job.value;
+  syncRestorePanel(job.value);
   defaultPath.value = data.default_path || '';
   currentPath.value = data.current_path || config.backup_path || '';
 }
@@ -90,21 +103,102 @@ async function load() {
   }
 }
 
+function syncRestorePanel(status) {
+  if (!status || status.action !== 'restore') return;
+  if (status.source && status.source !== 'upload' && !restorePanel.value.active) return;
+  if (!status.busy && dismissedRestore.value && dismissedRestore.value === (status.started_at || 'done')) return;
+  restorePanel.value.active = true;
+  if (status.busy) {
+    restorePanel.value.done = false;
+    restorePanel.value.error = '';
+    restorePanel.value.percent = Math.max(restorePanel.value.percent, Number(status.progress) || 0);
+    restorePanel.value.label = status.progress_label || 'Restoring database...';
+    return;
+  }
+  if (status.error) {
+    restorePanel.value.done = false;
+    restorePanel.value.error = status.error;
+    restorePanel.value.percent = 0;
+    restorePanel.value.label = '';
+    return;
+  }
+  if (status.message || Number(status.progress) >= 100) {
+    restorePanel.value.percent = 100;
+    restorePanel.value.label = 'Done';
+    restorePanel.value.done = true;
+    restorePanel.value.doneMessage = status.message || 'Done.';
+    restorePanel.value.error = '';
+  }
+}
+
+function closeRestorePanel() {
+  dismissedRestore.value = job.value.started_at || 'done';
+  restorePanel.value = {
+    active: false,
+    percent: 0,
+    label: '',
+    done: false,
+    doneMessage: '',
+    error: '',
+  };
+}
+
+function beginUploadRestore() {
+  dismissedRestore.value = '';
+  restorePanel.value = {
+    active: true,
+    percent: 1,
+    label: 'Uploading backup file...',
+    done: false,
+    doneMessage: '',
+    error: '',
+  };
+}
+
 function startPolling() {
   stopPolling();
+  pollFailures.value = 0;
   pollTimer = window.setInterval(async () => {
     try {
       const status = await getBackupJob();
+      pollFailures.value = 0;
       job.value = status;
+      syncRestorePanel(status);
       if (!status.busy) {
         stopPolling();
-        if (status.error) error.value = status.error;
-        else if (status.message) notice.value = status.message;
-        applyOverview(await getBackupOverview());
+        if (status.action === 'restore' && (!status.source || status.source === 'upload')) {
+          syncRestorePanel(status);
+        } else if (status.error) {
+          error.value = status.error;
+        } else if (status.message) {
+          notice.value = status.message;
+        }
+        try {
+          applyOverview(await getBackupOverview());
+        } catch (e) {
+          if (status.action === 'restore') {
+            syncRestorePanel(status);
+            if (!status.error) {
+              restorePanel.value.done = true;
+              restorePanel.value.doneMessage = status.message || 'Done. Refresh the page and log in again if the portal asks.';
+            }
+          } else if (status.message) {
+            notice.value = status.message;
+          }
+          if (status.action === 'restore' && status.source !== 'upload') {
+            error.value = 'Restore finished. Refresh the page and log in again if the portal asks.';
+          }
+        }
       }
     } catch (e) {
-      error.value = e.response?.data?.detail || 'Could not read backup progress.';
+      pollFailures.value += 1;
+      if (pollFailures.value < 20) return;
       stopPolling();
+      if (restorePanel.value.active) {
+        restorePanel.value.error = 'The portal paused while restore was finishing. Refresh this page and log in again to confirm the result.';
+      } else {
+        error.value = 'The portal paused while restore was finishing. Refresh this page and log in again to confirm the result.';
+      }
     }
   }, 1000);
 }
@@ -175,12 +269,22 @@ async function onRestoreFile(event) {
   formData.append('confirm', 'RESTORE');
   notice.value = '';
   error.value = '';
+  beginUploadRestore();
   try {
-    job.value = await restoreBackupFile(formData);
+    job.value = await restoreBackupFile(formData, (event) => {
+      if (!event.total) return;
+      const uploaded = Math.round((event.loaded / event.total) * 12);
+      restorePanel.value.percent = Math.max(restorePanel.value.percent, Math.min(12, uploaded));
+      restorePanel.value.label = 'Uploading backup file...';
+    });
     uploadConfirm.value = '';
+    restorePanel.value.percent = Math.max(restorePanel.value.percent, Number(job.value.progress) || 15);
+    restorePanel.value.label = job.value.progress_label || 'Starting restore...';
     startPolling();
   } catch (e) {
-    error.value = e.response?.data?.detail || 'Could not restore that file.';
+    restorePanel.value.active = true;
+    restorePanel.value.error = e.response?.data?.detail || 'Could not restore that file.';
+    restorePanel.value.label = '';
   }
 }
 
@@ -295,6 +399,9 @@ function useDefaultLocation() {
 onMounted(async () => {
   await load();
   if (job.value.busy) startPolling();
+  else if (job.value.action === 'restore' && job.value.source === 'upload') syncRestorePanel(job.value);
+  else if (job.value.error) error.value = job.value.error;
+  else if (job.value.message) notice.value = job.value.message;
 });
 onUnmounted(stopPolling);
 </script>
@@ -310,8 +417,11 @@ onUnmounted(stopPolling);
 
     <div v-if="notice" class="mb-4 px-4 py-3 bg-green-50 border border-green-200 text-green-800 rounded-lg text-sm">{{ notice }}</div>
     <div v-if="error" class="mb-4 px-4 py-3 bg-red-50 border border-red-200 text-red-700 rounded-lg text-sm">{{ error }}</div>
-    <div v-if="job.busy" class="mb-4 px-4 py-3 bg-blue-50 border border-blue-200 text-blue-800 rounded-lg text-sm">
-      {{ job.action === 'restore' ? 'Restoring database...' : 'Creating backup...' }}
+    <div v-if="job.busy && job.action !== 'restore'" class="mb-4 px-4 py-3 bg-blue-50 border border-blue-200 text-blue-800 rounded-lg text-sm">
+      Creating backup...
+    </div>
+    <div v-else-if="job.busy && job.action === 'restore' && job.source !== 'upload'" class="mb-4 px-4 py-3 bg-blue-50 border border-blue-200 text-blue-800 rounded-lg text-sm">
+      Restoring database...
     </div>
 
     <LoadingSpinner v-if="loading" />
@@ -323,6 +433,7 @@ onUnmounted(stopPolling);
             <select v-model="format" class="border rounded-lg px-3 py-2" :disabled="!canManage || job.busy">
               <option value="enc">Encrypted (.enc)</option>
               <option value="zip">Unencrypted (.zip)</option>
+              <option value="sql">SQL (.sql)</option>
             </select>
           </div>
           <button v-if="canManage" type="button" class="px-4 py-2 rounded-lg bg-green-600 text-white font-semibold" :disabled="job.busy" @click="createNow">
@@ -425,11 +536,31 @@ onUnmounted(stopPolling);
       <section v-if="canManage" class="bg-white rounded-xl p-6 card-shadow">
         <h2 class="text-lg font-bold text-gray-800 mb-2">Restore from File</h2>
         <p class="text-sm text-gray-600 mb-3">This overwrites the current database. Type RESTORE, then choose a .enc, .zip, or .sql file.</p>
-        <input v-model="uploadConfirm" class="border rounded-lg px-3 py-2 mr-3" placeholder="Type RESTORE" />
-        <label class="inline-block px-4 py-2 rounded-lg border cursor-pointer">
+        <input v-model="uploadConfirm" class="border rounded-lg px-3 py-2 mr-3" placeholder="Type RESTORE" :disabled="job.busy || restorePanel.active && !restorePanel.done && !restorePanel.error" />
+        <label class="inline-block px-4 py-2 rounded-lg border cursor-pointer" :class="{ 'opacity-50 pointer-events-none': job.busy }">
           Restore from File
           <input type="file" class="hidden" accept=".enc,.zip,.sql" :disabled="job.busy" @change="onRestoreFile" />
         </label>
+        <div v-if="restorePanel.active && !restorePanel.done && !restorePanel.error" class="mt-4">
+          <div class="flex items-center justify-between text-sm text-gray-700 mb-1">
+            <span>{{ restorePanel.label || 'Restoring database...' }}</span>
+            <span class="font-semibold">{{ restorePanel.percent }}%</span>
+          </div>
+          <div class="w-full h-3 bg-gray-200 rounded-full overflow-hidden">
+            <div class="h-3 bg-blue-600 rounded-full transition-all duration-300" :style="{ width: restorePanel.percent + '%' }"></div>
+          </div>
+        </div>
+        <div v-if="restorePanel.done" class="mt-4 px-4 py-3 bg-green-50 border border-green-200 text-green-800 rounded-lg text-sm flex items-start justify-between gap-3">
+          <div>
+            <p class="font-semibold">Done</p>
+            <p class="mt-1">{{ restorePanel.doneMessage }}</p>
+          </div>
+          <button type="button" class="px-3 py-1 rounded-lg border border-green-300 bg-white text-green-800 whitespace-nowrap" @click="closeRestorePanel">Close</button>
+        </div>
+        <div v-if="restorePanel.error" class="mt-4 px-4 py-3 bg-red-50 border border-red-200 text-red-700 rounded-lg text-sm flex items-start justify-between gap-3">
+          <p>{{ restorePanel.error }}</p>
+          <button type="button" class="px-3 py-1 rounded-lg border border-red-300 bg-white text-red-700 whitespace-nowrap" @click="closeRestorePanel">Close</button>
+        </div>
       </section>
 
       <section v-if="canManage" class="bg-white rounded-xl p-6 card-shadow">

@@ -6,6 +6,7 @@ desktop Backup & Maintenance screen, so either app can restore them.
 
 from __future__ import annotations
 
+import json
 import logging
 import string
 import threading
@@ -27,6 +28,9 @@ _job = {
     "error": "",
     "result": None,
     "started_at": "",
+    "progress": 0,
+    "progress_label": "",
+    "source": "",
 }
 
 
@@ -131,12 +135,65 @@ def list_folders(raw_path=""):
 def resolve_listed_backup(name):
     filename = _safe_name(name)
     suffix = Path(filename).suffix.lower()
-    if not filename.startswith("backup_") or suffix not in {".enc", ".zip"}:
+    if not filename.startswith("backup_") or suffix not in {".enc", ".zip", ".sql"}:
         raise ValueError("Backup file was not found.")
     path = (backup_dir() / filename).resolve()
     if path.parent != backup_dir() or not path.exists():
         raise ValueError("Backup file was not found.")
     return path
+
+
+def _job_file():
+    return backup_service.app_data_dir / "portal_backup_job.json"
+
+
+def _persist_job():
+    try:
+        _job_file().write_text(json.dumps(_job), encoding="utf-8")
+    except OSError:
+        logger.exception("Could not save backup job status")
+
+
+def _load_persisted_job():
+    path = _job_file()
+    if not path.exists():
+        return
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return
+    if isinstance(saved, dict):
+        _job.update({
+            "busy": bool(saved.get("busy")),
+            "action": saved.get("action") or "",
+            "message": saved.get("message") or "",
+            "error": saved.get("error") or "",
+            "result": saved.get("result"),
+            "started_at": saved.get("started_at") or "",
+            "progress": int(saved.get("progress") or 0),
+            "progress_label": saved.get("progress_label") or "",
+            "source": saved.get("source") or "",
+        })
+        # A process restart cannot resume a background restore.
+        if _job["busy"]:
+            _job.update({
+                "busy": False,
+                "error": "The portal restarted while a backup or restore was running. Check the backup history and try again if needed.",
+                "message": "",
+                "progress": 0,
+                "progress_label": "",
+            })
+
+
+_load_persisted_job()
+
+
+def reset_db_connections():
+    try:
+        from django.db import connections
+        connections.close_all()
+    except Exception:
+        logger.exception("Could not reset database connections after restore")
 
 
 def job_status():
@@ -147,6 +204,29 @@ def job_status():
 def _set_job(**kwargs):
     with _job_lock:
         _job.update(kwargs)
+        snapshot = dict(_job)
+    try:
+        _job_file().write_text(json.dumps(snapshot), encoding="utf-8")
+    except OSError:
+        logger.exception("Could not save backup job status")
+
+
+def _set_progress(percent, label):
+    try:
+        value = max(0, min(100, int(percent)))
+    except (TypeError, ValueError):
+        value = 0
+    text = str(label or "")
+    with _job_lock:
+        if _job.get("progress") == value and _job.get("progress_label") == text:
+            return
+        _job["progress"] = value
+        _job["progress_label"] = text
+        snapshot = dict(_job)
+    try:
+        _job_file().write_text(json.dumps(snapshot), encoding="utf-8")
+    except OSError:
+        logger.exception("Could not save backup progress")
 
 
 def overview():
@@ -204,7 +284,7 @@ def save_config(payload):
     return overview()
 
 
-def _run_job(action, worker):
+def _run_job(action, worker, source=""):
     with _job_lock:
         if _job["busy"]:
             raise ValueError("Another backup or restore is already running.")
@@ -215,23 +295,43 @@ def _run_job(action, worker):
             "error": "",
             "result": None,
             "started_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "progress": 1,
+            "progress_label": "Starting...",
+            "source": source,
         })
+        _persist_job()
 
     def run():
         try:
             result = worker()
             if result.get("success"):
-                _set_job(busy=False, message=result.get("message") or "Done.", error="", result=result)
+                _set_job(
+                    busy=False,
+                    message=result.get("message") or "Done.",
+                    error="",
+                    result=result,
+                    progress=100,
+                    progress_label="Done",
+                )
             else:
                 _set_job(
                     busy=False,
                     message="",
                     error=result.get("message") or result.get("error") or "Operation failed.",
                     result=result,
+                    progress=0,
+                    progress_label="",
                 )
         except Exception as exc:
             logger.exception("Portal backup job failed")
-            _set_job(busy=False, message="", error=str(exc), result={"success": False, "message": str(exc)})
+            _set_job(
+                busy=False,
+                message="",
+                error=str(exc),
+                result={"success": False, "message": str(exc)},
+                progress=0,
+                progress_label="",
+            )
 
     threading.Thread(target=run, daemon=True).start()
     return job_status()
@@ -239,8 +339,10 @@ def _run_job(action, worker):
 
 def start_backup(output_format):
     fmt = (output_format or "enc").strip().lower()
-    if fmt not in {"enc", "zip"}:
-        raise ValueError("Choose Encrypted (.enc) or Unencrypted (.zip).")
+    if fmt not in {"enc", "zip", "sql"}:
+        raise ValueError("Choose Encrypted (.enc), Unencrypted (.zip), or SQL (.sql).")
+    if fmt == "sql" and "mysql" not in (app_settings.DB_URL or ""):
+        raise ValueError("SQL backup is available only for the MySQL database.")
 
     def worker():
         return backup_service.create_backup(is_manual=True, output_format=fmt)
@@ -248,17 +350,54 @@ def start_backup(output_format):
     return _run_job("backup", worker)
 
 
+def _verify_restored_database():
+    reset_db_connections()
+    if "mysql" not in (app_settings.DB_URL or ""):
+        return
+    from django.db import connection
+    with connection.cursor() as cursor:
+        cursor.execute("SHOW TABLES")
+        tables = [row[0] for row in cursor.fetchall()]
+    if not tables:
+        raise ValueError("Restore finished, but the database has no tables.")
+    if "auth_user" not in tables:
+        raise ValueError("Restore finished, but portal login tables were not restored.")
+
+
+def _restore_progress(fraction, label):
+    _set_progress(45 + int(50 * float(fraction)), label or "Restoring database...")
+
+
 def _restore_path(path: Path):
     suffix = path.suffix.lower()
-    if suffix == ".sql":
-        if "mysql" not in (app_settings.DB_URL or ""):
-            return {"success": False, "message": "SQL restore is available only for the MySQL database."}
-        backup_service._restore_mysql(path)
-        return {"success": True, "message": "Restore successful."}
-    return backup_service.restore_backup(str(path))
+    reset_db_connections()
+    try:
+        if suffix == ".sql":
+            if "mysql" not in (app_settings.DB_URL or ""):
+                return {"success": False, "message": "SQL restore is available only for the MySQL database."}
+            _set_progress(45, "Restoring database...")
+            backup_service._restore_mysql(
+                path,
+                lambda fraction: _set_progress(45 + int(50 * float(fraction)), "Restoring database..."),
+            )
+            result = {"success": True, "message": "Restore successful."}
+        else:
+            result = backup_service.restore_backup(str(path), progress_callback=_restore_progress)
+        if result.get("success"):
+            _set_progress(98, "Checking restored data...")
+            _verify_restored_database()
+        return result
+    finally:
+        reset_db_connections()
+        if path.name.startswith("restore_upload_"):
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 def start_restore(name=None, uploaded_file=None):
+    source = "listed"
     if uploaded_file is not None:
         filename = _safe_name(uploaded_file.name)
         suffix = Path(filename).suffix.lower()
@@ -270,10 +409,12 @@ def start_restore(name=None, uploaded_file=None):
             for chunk in uploaded_file.chunks():
                 handle.write(chunk)
         target = dest
+        source = "upload"
     else:
         target = resolve_listed_backup(name)
 
     def worker():
+        _set_progress(8, "Creating a safety backup...")
         safety = backup_service.create_backup(is_manual=True, output_format="enc")
         if not safety.get("success"):
             return {
@@ -281,15 +422,18 @@ def start_restore(name=None, uploaded_file=None):
                 "message": "Restore cancelled because a safety backup of the current data could not be created. "
                 + (safety.get("message") or ""),
             }
+        _set_progress(42, "Safety backup saved. Starting restore...")
         result = _restore_path(target)
+        reset_db_connections()
         if result.get("success"):
             result["message"] = (
                 (result.get("message") or "Restore successful.")
                 + f" A safety backup was saved first: {Path(safety.get('path') or '').name}."
+                + " If the portal asks you to log in again, sign in and reopen Professional Backup."
             )
         return result
 
-    return _run_job("restore", worker)
+    return _run_job("restore", worker, source=source)
 
 
 def delete_backup(name):

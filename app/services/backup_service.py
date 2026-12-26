@@ -569,14 +569,14 @@ class BackupService:
             if sql_file.exists(): os.remove(sql_file)
             raise Exception(f"MySQL backup failed: {error_output}")
 
-    def _restore_mysql(self, sql_file: Path):
+    def _restore_mysql(self, sql_file: Path, progress_callback=None):
         """Restores MySQL dump using professional streaming and security standards."""
         config = self._get_mysql_config()
         mysql = self._find_mysql_tool("mysql")
-        
+
         if not mysql:
              raise Exception("mysql client not found.")
-             
+
         # Professional Command Setup
         cmd = [
             mysql,
@@ -588,12 +588,12 @@ class BackupService:
             "--connect-timeout=30", # Fail fast if connection cannot be established
             config["database"]
         ]
-        
+
         # Secure password handling
         env = os.environ.copy()
         if config["password"]:
             env["MYSQL_PWD"] = config["password"]
-        
+
         try:
             startupinfo = None
             if sys.platform == "win32":
@@ -602,16 +602,51 @@ class BackupService:
                 startupinfo.wShowWindow = 0 # SW_HIDE
 
             logger.info(f"Executing mysql restore for database: {config['database']}")
-            with open(sql_file, "rb") as f:
-                result = subprocess.run(
-                    cmd, 
-                    stdin=f, 
+            if progress_callback is None:
+                with open(sql_file, "rb") as f:
+                    subprocess.run(
+                        cmd,
+                        stdin=f,
+                        stderr=subprocess.PIPE,
+                        check=True,
+                        startupinfo=startupinfo,
+                        timeout=600,
+                        env=env
+                    )
+            else:
+                total = max(sql_file.stat().st_size, 1)
+                sent = 0
+                proc = subprocess.Popen(
+                    cmd,
+                    stdin=subprocess.PIPE,
                     stderr=subprocess.PIPE,
-                    check=True, 
-                    startupinfo=startupinfo, 
-                    timeout=600,
-                    env=env
+                    startupinfo=startupinfo,
+                    env=env,
                 )
+                try:
+                    with open(sql_file, "rb") as handle:
+                        while True:
+                            chunk = handle.read(1024 * 1024)
+                            if not chunk:
+                                break
+                            proc.stdin.write(chunk)
+                            sent += len(chunk)
+                            progress_callback(min(sent / total, 1))
+                    proc.stdin.close()
+                    try:
+                        _, stderr = proc.communicate(timeout=600)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                        proc.communicate()
+                        raise
+                    if proc.returncode:
+                        error_output = stderr.decode(errors="replace") if stderr else "No error details provided by mysql client."
+                        raise subprocess.CalledProcessError(proc.returncode, cmd, stderr=stderr)
+                except Exception:
+                    if proc.poll() is None:
+                        proc.kill()
+                        proc.communicate()
+                    raise
             logger.info("MySQL restore command completed successfully.")
         except subprocess.TimeoutExpired:
              logger.error("MySQL Restore timed out after 10 minutes.")
@@ -648,13 +683,17 @@ class BackupService:
                 effective_encrypt = False
             elif fmt in ("enc", ".enc"):
                 effective_encrypt = True
+            elif fmt in ("sql", ".sql"):
+                effective_encrypt = False
             else:
                 effective_encrypt = bool(self.config.encrypt) and (Cipher is not None)
 
-            if bool(self.config.encrypt) and (Cipher is None) and fmt not in ("enc", ".enc"):
+            if bool(self.config.encrypt) and (Cipher is None) and fmt not in ("enc", ".enc", "sql", ".sql"):
                 logger.warning("Backup encryption is enabled but cryptography is missing. Proceeding with unencrypted backup.")
             if fmt in ("enc", ".enc") and Cipher is None:
                 return {"success": False, "message": "Encrypted backup (.enc) requires cryptography. Please install cryptography or choose .zip."}
+            if fmt in ("sql", ".sql") and "mysql" not in settings.DB_URL:
+                return {"success": False, "message": "SQL backup is available only for the MySQL database."}
 
             # 0. Professional Integrity Check
             logger.info("Starting database integrity check before backup...")
@@ -716,6 +755,29 @@ class BackupService:
                 
                 source_file = db_path
                 original_filename = db_path.name
+
+            if fmt in ("sql", ".sql"):
+                final_path = Path(source_file)
+                destinations = self._get_filesystem_destinations()
+                for dest_root in destinations:
+                    try:
+                        if not dest_root.exists():
+                            continue
+                        if dest_root.resolve() == backup_dir.resolve():
+                            continue
+                        if self._get_free_space(dest_root) <= final_path.stat().st_size:
+                            continue
+                        dst_backup = dest_root / final_path.name
+                        self._heal_destination_copy(final_path, dst_backup, attempts=2)
+                    except Exception as e:
+                        logger.warning(f"Destination copy failed for {dest_root}: {e}")
+                if bool(getattr(self.config, "retention_policy_enabled", False)) is True:
+                    self._apply_tiered_retention(backup_dir, protected_names={final_path.name})
+                else:
+                    self._cleanup_old_backups()
+                if not final_path.exists():
+                    return {"success": False, "message": "Backup creation failed: output file was not created."}
+                return {"success": True, "message": f"Backup created: {final_path.name}", "path": str(final_path)}
 
             protected_source = source_file if not is_mysql else None
 
@@ -840,7 +902,7 @@ class BackupService:
                     pass
             self._operation_lock.release()
 
-    def restore_backup(self, backup_path_str: str) -> Dict:
+    def restore_backup(self, backup_path_str: str, progress_callback=None) -> Dict:
         """Restores the database from a professional backup file with integrity and compatibility checks."""
         # Use a timeout for the operation lock to avoid indefinite hangs
         if not self._operation_lock.acquire(timeout=30):
@@ -857,6 +919,18 @@ class BackupService:
                 return {"success": False, "message": "Backup file not found."}
 
             is_mysql = "mysql" in settings.DB_URL
+            if backup_path.suffix.lower() == ".sql":
+                if not is_mysql:
+                    return {"success": False, "message": "SQL restore is available only for the MySQL database."}
+                if progress_callback:
+                    progress_callback(0.15, "Restoring database...")
+                self._restore_mysql(
+                    backup_path,
+                    (lambda fraction: progress_callback(0.15 + (0.8 * fraction), "Restoring database...")) if progress_callback else None,
+                )
+                if progress_callback:
+                    progress_callback(0.98, "Checking restored data...")
+                return {"success": True, "message": "Restore successful."}
             db_path = None
             
             if not is_mysql:
@@ -965,6 +1039,8 @@ class BackupService:
                     temp_files.append(temp_zip)
                     if Cipher is None:
                         return {"success": False, "message": "Decryption failed: cryptography module missing."}
+                    if progress_callback:
+                        progress_callback(0.2, "Decrypting backup...")
                     self._decrypt_file_aes256(backup_path, temp_zip)
                     source_zip = temp_zip
 
@@ -981,10 +1057,15 @@ class BackupService:
                     if is_mysql:
                         temp_dir = backup_dir / "restore_temp"
                         temp_dir.mkdir(exist_ok=True)
+                        if progress_callback:
+                            progress_callback(0.35, "Preparing database restore...")
                         zipf.extract(original_filename, path=temp_dir)
                         sql_file = temp_dir / original_filename
                         try:
-                            self._restore_mysql(sql_file)
+                            self._restore_mysql(
+                                sql_file,
+                                (lambda fraction: progress_callback(0.4 + (0.55 * fraction), "Restoring database...")) if progress_callback else None,
+                            )
                         finally:
                             try:
                                 shutil.rmtree(temp_dir, ignore_errors=True)
@@ -1250,7 +1331,7 @@ class BackupService:
             return
 
         backup_files: List[Path] = []
-        for ext in ["*.zip", "*.enc"]:
+        for ext in ["*.zip", "*.enc", "*.sql"]:
             backup_files.extend(list(backup_dir.glob(f"backup_{ext}")))
         if not backup_files:
             return
@@ -1267,6 +1348,8 @@ class BackupService:
                 meta = {}
                 if fp.suffix.lower() == ".enc":
                     meta = self._read_encrypted_public_meta(fp)
+                if fp.suffix.lower() == ".sql":
+                    meta = {}
                 if fp.suffix.lower() == ".zip":
                     try:
                         with zipfile.ZipFile(fp, "r") as zf:
@@ -1422,6 +1505,8 @@ class BackupService:
                                 return False
                             bad = zf.testzip()
                             return bad is None
+                    if p.suffix.lower() == ".sql":
+                        return self._sql_backup_healthy(p)
                     return False
                 except Exception:
                     return False
@@ -1717,6 +1802,18 @@ class BackupService:
         except Exception:
             return False
 
+    def _sql_backup_healthy(self, backup_path: Path) -> bool:
+        """A SQL dump is usable when it is a non-empty MySQL dump."""
+        try:
+            if not backup_path.exists() or backup_path.stat().st_size < 32:
+                return False
+            with backup_path.open("r", encoding="utf-8", errors="replace") as handle:
+                sample = handle.read(8192)
+            lowered = sample.lower()
+            return "create table" in lowered or "mysql dump" in lowered or sample.lstrip().startswith("--")
+        except Exception:
+            return False
+
     def _read_backup_metadata(self, backup_path: Path, temp_files: Optional[List[Path]] = None) -> Dict:
         meta: Dict = {}
         if backup_path.suffix.lower() == ".zip":
@@ -1792,11 +1889,21 @@ class BackupService:
             except Exception:
                 return {}
 
+        if p.suffix.lower() == ".sql":
+            return {
+                "backup_filename": p.name,
+                "backup_type": "full",
+                "db_type": "mysql",
+                "created_at": datetime.fromtimestamp(p.stat().st_mtime).isoformat(timespec="seconds"),
+                "base_backup_filename": "",
+                "parent_backup_filename": "",
+            }
+
         return {}
 
     def _list_backup_files(self, backup_dir: Path) -> List[Path]:
         files: List[Path] = []
-        for ext in ["*.zip", "*.enc"]:
+        for ext in ["*.zip", "*.enc", "*.sql"]:
             files.extend(list(backup_dir.glob(f"backup_{ext}")))
         files = [p for p in files if p.is_file() and not p.name.endswith(".temp")]
         return sorted(files, key=lambda p: p.stat().st_mtime, reverse=True)
@@ -1874,14 +1981,14 @@ class BackupService:
                     logger.error(f"Failed to delete old backup {file.name}: {e}")
 
     def list_backups(self) -> List[Dict]:
-        """Lists available professional backup files (.zip and .enc)."""
+        """Lists available professional backup files (.zip, .enc, and .sql)."""
         backup_dir = Path(self.config.local_path)
         if not backup_dir.exists():
             return []
             
         backups = []
         # Only look for backup_* files with supported extensions
-        for ext in ["*.zip", "*.enc"]:
+        for ext in ["*.zip", "*.enc", "*.sql"]:
             for file in backup_dir.glob(f"backup_{ext}"):
                 try:
                     stat = file.stat()
