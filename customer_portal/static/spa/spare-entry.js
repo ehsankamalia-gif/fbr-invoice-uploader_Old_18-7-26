@@ -468,6 +468,7 @@
         sub('/custom-admin/whatsapp-connection', 'fa-comment-dots', 'WhatsApp Connection', false) +
         sub('/custom-admin/whatsapp-campaigns', 'fa-bullhorn', 'WhatsApp Campaigns', false)
       ),
+      '<div class="sidebar-item flex items-center rounded-lg mb-1"><a href="/custom-admin/backup" class="sidebar-link flex-1 flex items-center px-4 py-3 rounded-lg sidebar-root-link"><i class="fas fa-database w-6 mr-3"></i>Professional Backup</a></div>',
       '  </nav>',
       '</aside>',
       '<main class="flex-1" id="spare-entry-main"><div class="p-4 md:p-8" id="spare-entry-standalone-host"></div></main>',

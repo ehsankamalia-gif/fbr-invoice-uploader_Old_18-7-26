@@ -145,10 +145,11 @@ const defaultMainItems = [
       { perms: ['view_whatsapp', 'manage_whatsapp'], label: 'WhatsApp Campaigns', icon: 'fas fa-bullhorn', routeName: 'admin-whatsapp-campaigns' },
     ],
   },
+  { perms: ['view_backup', 'manage_backup'], label: 'Professional Backup', icon: 'fas fa-database', routeName: 'admin-backup' },
 ];
 
 // Bump when default menu grouping changes so saved drag order does not hide the update.
-const ORDER_KEY = 'admin_sidebar_order_v8';
+const ORDER_KEY = 'admin_sidebar_order_v9';
 
 function readOrder() {
   try {

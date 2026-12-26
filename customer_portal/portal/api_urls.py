@@ -153,3 +153,20 @@ try:
     ]
 except Exception as exc:
     logger.warning("Communication API not loaded: %s", exc)
+
+try:
+    from . import api_backup_views
+    urlpatterns += [
+        path('admin/backup/', api_backup_views.backup_overview_view, name='api_backup_overview'),
+        path('admin/backup/job/', api_backup_views.backup_job_view, name='api_backup_job'),
+        path('admin/backup/config/', api_backup_views.backup_config_view, name='api_backup_config'),
+        path('admin/backup/folders/', api_backup_views.backup_folders_view, name='api_backup_folders'),
+        path('admin/backup/create/', api_backup_views.backup_create_view, name='api_backup_create'),
+        path('admin/backup/restore/', api_backup_views.backup_restore_view, name='api_backup_restore'),
+        path('admin/backup/delete/', api_backup_views.backup_delete_view, name='api_backup_delete'),
+        path('admin/backup/download/', api_backup_views.backup_download_view, name='api_backup_download'),
+        path('admin/backup/keys/export/', api_backup_views.backup_keys_export_view, name='api_backup_keys_export'),
+        path('admin/backup/keys/import/', api_backup_views.backup_keys_import_view, name='api_backup_keys_import'),
+    ]
+except Exception as exc:
+    logger.warning("Backup API not loaded: %s", exc)

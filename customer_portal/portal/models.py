@@ -47,6 +47,8 @@ STAFF_MODULES = [
     ('manage_sms', 'Edit SMS settings and run SMS campaigns'),
     ('view_whatsapp', 'View WhatsApp connection and campaigns'),
     ('manage_whatsapp', 'Connect WhatsApp and run WhatsApp campaigns'),
+    ('view_backup', 'View professional database backups'),
+    ('manage_backup', 'Create, restore, and manage database backups'),
 ]
 
 

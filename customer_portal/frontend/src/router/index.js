@@ -63,6 +63,7 @@ import SmsBulkView from '../views/admin/SmsBulkView.vue';
 import SmsCampaignsView from '../views/admin/SmsCampaignsView.vue';
 import WhatsAppConnectionView from '../views/admin/WhatsAppConnectionView.vue';
 import WhatsAppCampaignsView from '../views/admin/WhatsAppCampaignsView.vue';
+import BackupView from '../views/admin/BackupView.vue';
 
 const routes = [
   { path: '/', redirect: '/login' },
@@ -150,6 +151,7 @@ const routes = [
       { path: 'sms-campaigns', name: 'admin-sms-campaigns', component: SmsCampaignsView, meta: { perms: ['view_sms', 'manage_sms'] } },
       { path: 'whatsapp-connection', name: 'admin-whatsapp-connection', component: WhatsAppConnectionView, meta: { perms: ['view_whatsapp', 'manage_whatsapp'] } },
       { path: 'whatsapp-campaigns', name: 'admin-whatsapp-campaigns', component: WhatsAppCampaignsView, meta: { perms: ['view_whatsapp', 'manage_whatsapp'] } },
+      { path: 'backup', name: 'admin-backup', component: BackupView, meta: { perms: ['view_backup', 'manage_backup'] } },
 
       { path: 'portal-auths', name: 'admin-portal-accounts', component: PortalAccountsView, meta: { perm: 'view_portal_accounts' } },
       { path: 'portal-auths/create', name: 'admin-portal-account-create', component: PortalAccountFormView, meta: { perm: 'manage_portal_accounts' } },
