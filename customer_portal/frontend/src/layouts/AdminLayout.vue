@@ -4,11 +4,14 @@ import { useRoute, useRouter } from 'vue-router';
 import { useAuthStore } from '../stores/auth';
 import SidebarBranch from '../components/SidebarBranch.vue';
 import { applyMenuTree, menuItemKey, moveMenuItem } from '../utils/menuOrder';
+import { useOrganization } from '../composables/useOrganization';
 
 const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
+const { organizationName, organizationLogo, loadOrganization } = useOrganization();
 const sidebarOpen = ref(false);
+loadOrganization();
 
 // Desktop-only "docked but narrow" mode, independent of the mobile
 // slide-in/out overlay above (sidebarOpen). Persisted so it survives
@@ -145,6 +148,7 @@ const defaultMainItems = [
   {
     type: 'group', label: 'Settings', icon: 'fas fa-cog', openKey: 'settings',
     children: [
+      { adminOnly: true, label: 'Organization Configuration', icon: 'fas fa-building', routeName: 'admin-organization' },
       { perm: 'manage_fbr_config', label: 'FBR Settings', icon: 'fas fa-sliders-h', routeName: 'admin-fbr-config' },
       { perms: ['create_invoices', 'manage_customers', 'manage_fbr_config'], label: 'Address Shortcodes', icon: 'fas fa-keyboard', routeName: 'admin-address-shortcodes' },
       { perms: ['view_sms', 'manage_sms'], label: 'SMS Configuration', icon: 'fas fa-sms', routeName: 'admin-sms-config' },
@@ -155,7 +159,7 @@ const defaultMainItems = [
 ];
 
 // Bump when default menu grouping changes so saved drag order does not hide the update.
-const ORDER_KEY = 'admin_sidebar_order_v11';
+const ORDER_KEY = 'admin_sidebar_order_v12';
 
 function readOrder() {
   try {
@@ -349,6 +353,7 @@ function onDragEnd() {
 }
 
 function canNav(item) {
+  if (item.adminOnly) return auth.role === 'admin';
   if (item.perms?.length) return item.perms.some((code) => auth.can(code));
   return auth.can(item.perm);
 }
@@ -389,14 +394,16 @@ provide('sidebarMenu', {
     >
       <div class="p-6 border-b border-white/10 relative">
         <template v-if="!collapsed">
-          <h1 class="text-2xl font-bold flex items-center">
-            <i class="fas fa-motorcycle mr-3"></i>
-            BikeZone
+          <h1 class="text-2xl font-bold flex items-center min-w-0">
+            <img v-if="organizationLogo" :src="organizationLogo" alt="" class="w-8 h-8 mr-3 rounded object-contain bg-white/10" />
+            <i v-else class="fas fa-motorcycle mr-3"></i>
+            <span class="truncate">{{ organizationName }}</span>
           </h1>
           <p class="text-sm text-white/60 mt-1">Admin Portal</p>
         </template>
         <div v-else class="flex justify-center">
-          <i class="fas fa-motorcycle text-2xl"></i>
+          <img v-if="organizationLogo" :src="organizationLogo" alt="" class="w-8 h-8 rounded object-contain bg-white/10" />
+          <i v-else class="fas fa-motorcycle text-2xl"></i>
         </div>
         <button
           type="button"
@@ -447,7 +454,7 @@ provide('sidebarMenu', {
         <button class="p-2 rounded-lg text-gray-600 hover:bg-gray-100 transition" @click="sidebarOpen = true">
           <i class="fas fa-bars text-xl"></i>
         </button>
-        <h1 class="text-xl font-bold text-gray-800">BikeZone Admin</h1>
+        <h1 class="text-xl font-bold text-gray-800 truncate">{{ organizationName }} Admin</h1>
         <div class="w-10"></div>
       </header>
 

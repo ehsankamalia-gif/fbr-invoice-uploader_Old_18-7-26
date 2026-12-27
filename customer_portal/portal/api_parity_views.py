@@ -33,7 +33,12 @@ from .models import (
     QuotationCounter,
     QuotationItem,
 )
+from .organization_service import print_organization
 from .serializers import PriceSerializer
+
+
+def _print_organization():
+    return print_organization()
 
 
 def _now():
@@ -836,4 +841,5 @@ def print_document_lookup_view(request):
         'total': inv.total_amount,
         'sale_value': inv.total_sale_value,
         'tax_charged': inv.total_tax_charged,
+        'organization': _print_organization(),
     })

@@ -10,6 +10,7 @@ from rest_framework.response import Response
 from .api_permissions import HasPortalPermission
 from .db_utils import refresh_pk_after_insert
 from .models import FBRConfiguration
+from .organization_service import organization_name
 from .serializers import FBRConfigurationSerializer
 
 VALID_ENVIRONMENTS = ('SANDBOX', 'PRODUCTION')
@@ -43,7 +44,10 @@ def fbr_config_list_view(request):
     active = None
     for env in VALID_ENVIRONMENTS:
         config = _get_config_row(env)
-        result[env.lower()] = FBRConfigurationSerializer(config).data if config else None
+        data = FBRConfigurationSerializer(config).data if config else None
+        if data:
+            data['business_name'] = organization_name()[:100]
+        result[env.lower()] = data
         if config and config.is_active:
             active = env
     return Response({'sandbox': result['sandbox'], 'production': result['production'], 'active': active})
@@ -74,7 +78,13 @@ def fbr_config_update_view(request, environment):
     serializer = FBRConfigurationSerializer(config, data=request.data, partial=True)
     serializer.is_valid(raise_exception=True)
     serializer.save()
-    return Response(serializer.data)
+    seller = organization_name()[:100]
+    if config.business_name != seller:
+        config.business_name = seller
+        config.save(update_fields=['business_name'])
+    payload = FBRConfigurationSerializer(config).data
+    payload['business_name'] = seller
+    return Response(payload)
 
 
 @api_view(['POST'])

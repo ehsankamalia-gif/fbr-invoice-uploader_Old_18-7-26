@@ -5,13 +5,15 @@ from django.urls import path
 from . import (
     api_views, api_crud_views, api_fbr_config_views, api_address_shortcode_views, api_invoice_views,
     api_staff_views, api_parity_views, api_credit_sale_views,
-    api_inventory_scrape_views,
+    api_inventory_scrape_views, api_organization_views,
 )
 
 logger = logging.getLogger(__name__)
 
 urlpatterns = [
     path('auth/session/', api_views.session_view, name='api_session'),
+    path('organization/', api_organization_views.organization_branding_view, name='api_organization_branding'),
+    path('admin/organization/', api_organization_views.organization_config_view, name='api_organization_config'),
     path('auth/customer/login/', api_views.customer_login_view, name='api_customer_login'),
     path('auth/customer/logout/', api_views.customer_logout_view, name='api_customer_logout'),
     path('auth/staff/login/', api_views.staff_login_view, name='api_staff_login'),

@@ -196,6 +196,18 @@ onBeforeUnmount(() => {
     <div v-if="result" class="bg-white rounded-xl p-8 card-shadow print:shadow-none">
       <div class="flex justify-between items-start mb-6">
         <div>
+          <div class="flex items-center gap-3 mb-2">
+            <img v-if="result.organization?.logo_data_url" :src="result.organization.logo_data_url" alt="" class="h-12 object-contain" />
+            <div>
+              <p class="text-lg font-bold text-gray-800">{{ result.organization?.name || 'Organization' }}</p>
+              <p v-if="result.organization?.address" class="text-sm text-gray-500">{{ result.organization.address }}</p>
+              <p v-if="result.organization?.phone || result.organization?.ntn" class="text-sm text-gray-500">
+                <span v-if="result.organization?.phone">{{ result.organization.phone }}</span>
+                <span v-if="result.organization?.phone && result.organization?.ntn"> · </span>
+                <span v-if="result.organization?.ntn">NTN {{ result.organization.ntn }}</span>
+              </p>
+            </div>
+          </div>
           <h2 class="text-xl font-bold">Invoice {{ result.invoice_number }}</h2>
           <p class="text-sm text-gray-500">FBR: {{ result.fbr_invoice_number || 'Not synced' }} · {{ result.sync_status }}</p>
         </div>

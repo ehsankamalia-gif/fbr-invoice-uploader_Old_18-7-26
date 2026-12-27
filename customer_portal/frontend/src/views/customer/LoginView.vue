@@ -2,8 +2,11 @@
 import { ref } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { useAuthStore } from '../../stores/auth';
+import { useOrganization } from '../../composables/useOrganization';
 
 const auth = useAuthStore();
+const { organizationName, organizationLogo, loadOrganization } = useOrganization();
+loadOrganization();
 const router = useRouter();
 const route = useRoute();
 
@@ -31,10 +34,11 @@ async function submit() {
   <div class="min-h-screen flex items-center justify-center gradient-bg px-4 py-12">
     <div class="max-w-md w-full bg-white rounded-2xl shadow-2xl p-8">
       <div class="text-center mb-8">
-        <div class="w-20 h-20 bg-gradient-to-br from-blue-500 to-blue-600 rounded-full flex items-center justify-center mx-auto mb-4 shadow-lg">
-          <i class="fas fa-motorcycle text-3xl text-white"></i>
+        <div class="w-20 h-20 bg-gradient-to-br from-blue-500 to-blue-600 rounded-full flex items-center justify-center mx-auto mb-4 shadow-lg overflow-hidden">
+          <img v-if="organizationLogo" :src="organizationLogo" alt="" class="w-full h-full object-contain bg-white" />
+          <i v-else class="fas fa-motorcycle text-3xl text-white"></i>
         </div>
-        <h3 class="text-2xl font-bold text-gray-800 mb-2 tracking-tight">Customer Portal</h3>
+        <h3 class="text-2xl font-bold text-gray-800 mb-2 tracking-tight">{{ organizationName }} Customer Portal</h3>
         <p class="text-gray-500">Sign in to view your account</p>
       </div>
 

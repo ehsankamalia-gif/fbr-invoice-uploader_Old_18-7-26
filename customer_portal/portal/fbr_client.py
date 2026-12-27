@@ -25,8 +25,19 @@ import requests
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
 from .models import FBRConfiguration
+from .organization_service import organization_name
 
 logger = logging.getLogger(__name__)
+
+
+def _seller_business_name(config) -> str:
+    try:
+        name = organization_name()
+        if name:
+            return name[:100]
+    except Exception:
+        logger.exception('Could not read organization name for FBR seller.')
+    return (config.business_name or 'Ehsan Trader')
 
 _CENT = Decimal('0.01')
 
@@ -69,7 +80,7 @@ def get_active_fbr_settings() -> dict:
         'discount': str(config.discount),
         'item_code': config.item_code,
         'item_name': config.item_name,
-        'business_name': config.business_name or 'Ehsan Trader',
+        'business_name': _seller_business_name(config),
     }
 
 

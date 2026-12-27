@@ -420,7 +420,7 @@
     shell.className = 'flex min-h-screen bg-gray-50';
     shell.innerHTML = [
       '<aside data-sidebar-accordion="1" class="sidebar-gradient text-white flex flex-col relative z-50 h-screen w-64">',
-      '  <div class="p-6 border-b border-white/10"><h1 class="text-2xl font-bold flex items-center"><i class="fas fa-motorcycle mr-3"></i>BikeZone</h1><p class="text-sm text-white/60 mt-1">Admin Portal</p></div>',
+      '  <div class="p-6 border-b border-white/10"><h1 class="text-2xl font-bold flex items-center" id="spare-entry-brand"><i class="fas fa-motorcycle mr-3"></i><span class="truncate">' + (document.title || 'Organization') + '</span></h1><p class="text-sm text-white/60 mt-1">Admin Portal</p></div>',
       '  <nav class="flex-1 p-4 overflow-y-auto">',
       '    <div class="sidebar-item flex items-center rounded-lg mb-1"><a href="/custom-admin/" class="sidebar-link flex-1 flex items-center px-4 py-3 rounded-lg sidebar-root-link"><i class="fas fa-tachometer-alt w-6 mr-3"></i>Dashboard</a></div>',
       group('fbr', 'fa-file-invoice', 'FBR Invoices', false,
@@ -466,6 +466,7 @@
         sub('/custom-admin/whatsapp-campaigns', 'fa-bullhorn', 'WhatsApp Campaigns', false)
       ),
       group('settings', 'fa-cog', 'Settings', false,
+        sub('/custom-admin/organization', 'fa-building', 'Organization Configuration', false) +
         sub('/custom-admin/invoices/fbr-config', 'fa-sliders-h', 'FBR Settings', false) +
         sub('/custom-admin/address-shortcodes', 'fa-keyboard', 'Address Shortcodes', false) +
         sub('/custom-admin/sms-config', 'fa-sms', 'SMS Configuration', false) +
@@ -489,6 +490,23 @@
         if (chevron) chevron.classList.toggle('rotate-180', open);
       });
     });
+    fetch('/api/v1/organization/', { credentials: 'same-origin' })
+      .then(function (response) { return response.ok ? response.json() : null; })
+      .then(function (data) {
+        if (!data) return;
+        var brand = shell.querySelector('#spare-entry-brand');
+        if (!brand) return;
+        var name = String(data.name || document.title || 'Organization');
+        document.title = name;
+        if (data.logo_data_url) {
+          brand.innerHTML = '<img src="' + data.logo_data_url + '" alt="" class="w-8 h-8 mr-3 rounded object-contain bg-white/10" /><span class="truncate"></span>';
+          brand.querySelector('span').textContent = name;
+        } else {
+          brand.innerHTML = '<i class="fas fa-motorcycle mr-3"></i><span class="truncate"></span>';
+          brand.querySelector('span').textContent = name;
+        }
+      })
+      .catch(function () {});
     return shell;
   }
 

@@ -96,6 +96,8 @@ class Company(models.Model):
     phone = models.CharField(max_length=20, null=True, blank=True)
     email = models.CharField(max_length=255, null=True, blank=True)
     created_at = models.DateTimeField(null=True)
+    logo_data_url = models.TextField(null=True, blank=True)
+    logo_name = models.CharField(max_length=200, null=True, blank=True)
 
     class Meta:
         db_table = 'companies'

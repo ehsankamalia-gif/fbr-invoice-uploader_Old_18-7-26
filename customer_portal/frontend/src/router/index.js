@@ -65,6 +65,7 @@ import WhatsAppConnectionView from '../views/admin/WhatsAppConnectionView.vue';
 import WhatsAppCampaignsView from '../views/admin/WhatsAppCampaignsView.vue';
 import BackupView from '../views/admin/BackupView.vue';
 import AddressShortcodesView from '../views/admin/AddressShortcodesView.vue';
+import OrganizationConfigView from '../views/admin/OrganizationConfigView.vue';
 
 const routes = [
   { path: '/', redirect: '/login' },
@@ -136,6 +137,7 @@ const routes = [
       { path: 'invoices', name: 'admin-invoices', component: InvoicesView, meta: { perm: 'view_invoices' } },
       { path: 'invoices/create', name: 'admin-invoice-create', component: InvoiceFormView, meta: { perm: 'create_invoices' } },
       { path: 'invoices/fbr-config', name: 'admin-fbr-config', component: FBRConfigView, meta: { perm: 'manage_fbr_config' } },
+      { path: 'organization', name: 'admin-organization', component: OrganizationConfigView, meta: { adminOnly: true } },
       { path: 'address-shortcodes', name: 'admin-address-shortcodes', component: AddressShortcodesView, meta: { perms: ['create_invoices', 'manage_customers', 'manage_fbr_config'] } },
 
       { path: 'prices', name: 'admin-prices', component: PricesView, meta: { perm: 'view_prices' } },

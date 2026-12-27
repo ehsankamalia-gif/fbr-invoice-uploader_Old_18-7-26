@@ -75,3 +75,14 @@ aside.sidebar-gradient .sidebar-root-link {
   font-weight: 650;
   color: #e2e8f0;
 }
+
+.customer-sidebar {
+  background:
+    radial-gradient(720px 220px at 0% -12%, rgba(220, 38, 38, 0.18), transparent 52%),
+    linear-gradient(180deg, #0b1220 0%, #111827 52%, #0f172a 100%) !important;
+}
+.customer-nav-link.active {
+  background: rgba(255, 255, 255, 0.1) !important;
+  color: #ffffff !important;
+  box-shadow: inset 3px 0 0 #ef4444;
+}

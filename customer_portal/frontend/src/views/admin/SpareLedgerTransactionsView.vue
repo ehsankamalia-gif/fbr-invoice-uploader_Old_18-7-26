@@ -4,7 +4,10 @@ import { getSpareLedgerTransactions } from '../../api/admin';
 import { fmt, fmtDateTime } from '../../utils/format';
 import LoadingSpinner from '../../components/ui/LoadingSpinner.vue';
 import TablePagination from '../../components/ui/TablePagination.vue';
+import { useOrganization } from '../../composables/useOrganization';
 
+const { organizationName, loadOrganization } = useOrganization();
+loadOrganization();
 const loading = ref(true);
 const totalCredits = ref(0);
 const totalDebits = ref(0);
@@ -17,7 +20,7 @@ const page = ref(1);
 const pageSize = ref(25);
 
 const balanceNote = computed(() => {
-  if (totalCredits.value > totalDebits.value) return 'Take from Ehsan Traders';
+  if (totalCredits.value > totalDebits.value) return `Take from ${organizationName.value}`;
   if (totalDebits.value > totalCredits.value) return 'Take from Danish Autos';
   return '';
 });

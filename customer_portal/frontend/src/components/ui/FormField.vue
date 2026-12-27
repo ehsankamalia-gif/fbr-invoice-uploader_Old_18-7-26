@@ -14,6 +14,7 @@ defineProps({
   maxlength: { type: [String, Number], default: undefined },
   autocomplete: { type: String, default: 'off' },
   inputmode: { type: String, default: undefined },
+  readonly: { type: Boolean, default: false },
 });
 defineEmits(['update:modelValue']);
 </script>
@@ -60,8 +61,9 @@ defineEmits(['update:modelValue']);
       :maxlength="maxlength"
       :autocomplete="autocomplete"
       :inputmode="inputmode"
+      :readonly="readonly"
       @input="$emit('update:modelValue', $event.target.value)"
-      :class="INPUT_CLASS"
+      :class="[INPUT_CLASS, readonly ? 'bg-gray-50 text-gray-700' : '']"
     />
 
     <p v-if="error" class="text-xs text-red-600 mt-1">{{ error }}</p>

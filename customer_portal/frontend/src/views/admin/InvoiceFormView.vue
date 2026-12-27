@@ -1269,7 +1269,7 @@ async function copyFbrNumber() {
 
         <p class="total-bar mb-6"><span>Total Amount</span><strong>Rs. {{ totalAmount }}</strong></p>
 
-        <div class="flex justify-end space-x-4 mt-8 pt-6 border-t border-gray-100">
+        <div class="invoice-form-actions">
           <button type="button" class="btn-reset" @click="resetForm">
             <i class="fas fa-undo mr-2"></i>Reset Form
           </button>
@@ -1933,6 +1933,43 @@ async function copyFbrNumber() {
 }
 .total-bar span { font-size: 0.8125rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: #1e40af; }
 .total-bar strong { font-size: 1.5rem; font-weight: 800; color: #1e3a8a; font-variant-numeric: tabular-nums; }
+
+/* Keep Reset / Cancel / Create & Upload visible while the invoice form scrolls. */
+.invoice-form-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 40;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 1rem;
+  margin: 2rem -2rem -2rem;
+  padding: 0.9rem 2rem 1.1rem;
+  background: rgba(255, 255, 255, 0.96);
+  border-top: 1px solid #e5e7eb;
+  border-radius: 0 0 16px 16px;
+  box-shadow: 0 -12px 24px -18px rgba(15, 23, 42, 0.35);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+.invoice-form-actions .btn-reset,
+.invoice-form-actions .btn-cancel,
+.invoice-form-actions .btn-submit {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+@media (max-width: 640px) {
+  .invoice-form-actions {
+    flex-wrap: wrap;
+    justify-content: stretch;
+    gap: 0.65rem;
+  }
+  .invoice-form-actions .btn-reset,
+  .invoice-form-actions .btn-cancel,
+  .invoice-form-actions .btn-submit {
+    flex: 1 1 auto;
+  }
+}
 
 /* ---- buttons ---- */
 .btn-cancel,

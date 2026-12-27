@@ -3,7 +3,9 @@ import { reactive, ref, onMounted } from 'vue';
 import { getFbrConfig, updateFbrConfig, activateFbrEnvironment } from '../../api/fbrConfig';
 import FormField from '../../components/ui/FormField.vue';
 import LoadingSpinner from '../../components/ui/LoadingSpinner.vue';
+import { useOrganization } from '../../composables/useOrganization';
 
+const { organizationName, loadOrganization } = useOrganization();
 const loading = ref(true);
 const activeEnv = ref(null);
 const saving = reactive({ sandbox: false, production: false });
@@ -15,7 +17,7 @@ function blankForm() {
   return {
     api_base_url: '', pos_id: '', usin: '', auth_token: '', secret_key: '',
     tax_rate: 18, invoice_type: 'Standard', discount: 0, pos_fee: 1,
-    pct_code: '8711.2010', item_code: '', item_name: '', business_name: 'Ehsan Trader',
+    pct_code: '8711.2010', item_code: '', item_name: '', business_name: organizationName.value,
   };
 }
 
@@ -31,10 +33,13 @@ const invoiceTypeOptions = [
 
 async function load() {
   loading.value = true;
+  await loadOrganization();
   const data = await getFbrConfig();
   activeEnv.value = data.active;
   forms.sandbox = data.sandbox ? { ...blankForm(), ...data.sandbox } : blankForm();
   forms.production = data.production ? { ...blankForm(), ...data.production } : blankForm();
+  forms.sandbox.business_name = organizationName.value;
+  forms.production.business_name = organizationName.value;
   loading.value = false;
 }
 
@@ -119,7 +124,8 @@ onMounted(load);
             <FormField label="PCT Code" v-model="forms[envKey].pct_code" :error="errors[envKey].pct_code?.[0]" />
             <FormField label="Item Code" v-model="forms[envKey].item_code" :error="errors[envKey].item_code?.[0]" />
             <FormField label="Item Name" v-model="forms[envKey].item_name" :error="errors[envKey].item_name?.[0]" />
-            <FormField label="Business Name" v-model="forms[envKey].business_name" :error="errors[envKey].business_name?.[0]" />
+            <FormField label="Business Name" v-model="forms[envKey].business_name" :error="errors[envKey].business_name?.[0]" :readonly="true" />
+            <p class="text-xs text-gray-500 -mt-2">Seller name comes from Settings → Organization Configuration.</p>
           </div>
 
           <div class="flex justify-end mt-6 pt-6 border-t border-gray-100">
