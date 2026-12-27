@@ -3,6 +3,7 @@ import { ref, onMounted } from 'vue';
 import { listQuotations, createQuotation, quotationAction, getQuotation } from '../../api/parity';
 import { useAuthStore } from '../../stores/auth';
 import LoadingSpinner from '../../components/ui/LoadingSpinner.vue';
+import AddressShortcodeField from '../../components/ui/AddressShortcodeField.vue';
 import { formatMoney } from '../../utils/format';
 
 const auth = useAuthStore();
@@ -71,7 +72,7 @@ onMounted(async () => {
       <div class="grid md:grid-cols-3 gap-3">
         <input v-model="form.customer_name" placeholder="Customer name *" class="border rounded-lg px-3 py-2" />
         <input v-model="form.customer_phone" placeholder="Phone" class="border rounded-lg px-3 py-2" />
-        <input v-model="form.customer_address" placeholder="Address" class="border rounded-lg px-3 py-2" />
+        <AddressShortcodeField v-model="form.customer_address" compact placeholder="Address" />
       </div>
       <div v-for="(item, idx) in form.items" :key="idx" class="grid md:grid-cols-4 gap-3">
         <input v-model="item.motorcycle_model" placeholder="Model *" class="border rounded-lg px-3 py-2" />

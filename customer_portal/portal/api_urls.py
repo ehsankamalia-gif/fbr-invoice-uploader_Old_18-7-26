@@ -3,7 +3,7 @@ import logging
 from django.urls import path
 
 from . import (
-    api_views, api_crud_views, api_fbr_config_views, api_invoice_views,
+    api_views, api_crud_views, api_fbr_config_views, api_address_shortcode_views, api_invoice_views,
     api_staff_views, api_parity_views, api_credit_sale_views,
     api_inventory_scrape_views,
 )
@@ -84,6 +84,7 @@ urlpatterns = [
     path('admin/invoices/business-lookup/', api_invoice_views.invoice_business_lookup_view, name='api_invoice_business_lookup'),
 
     # --- FBR Configuration (shared with the desktop app's Settings screen) ---
+    path('admin/address-shortcodes/', api_address_shortcode_views.address_shortcodes_view, name='api_address_shortcodes'),
     path('admin/fbr-config/', api_fbr_config_views.fbr_config_list_view, name='api_fbr_config_list'),
     path('admin/fbr-config/<str:environment>/', api_fbr_config_views.fbr_config_update_view, name='api_fbr_config_update'),
     path('admin/fbr-config/<str:environment>/activate/', api_fbr_config_views.fbr_config_activate_view, name='api_fbr_config_activate'),

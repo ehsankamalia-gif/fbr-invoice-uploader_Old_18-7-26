@@ -91,6 +91,7 @@ const defaultMainItems = [
       { perm: 'view_sales_reports', label: 'Sales Reports', icon: 'fas fa-chart-line', routeName: 'admin-sales-reports' },
       { perm: 'view_print_document', label: 'Print Document', icon: 'fas fa-print', routeName: 'admin-print-document' },
       { perm: 'manage_customers', label: 'Manage Customers', icon: 'fas fa-address-book', routeName: 'admin-manage-customers' },
+      { perms: ['create_invoices', 'manage_customers', 'manage_fbr_config'], label: 'Address Shortcodes', icon: 'fas fa-keyboard', routeName: 'admin-address-shortcodes' },
     ],
   },
   {
@@ -149,7 +150,7 @@ const defaultMainItems = [
 ];
 
 // Bump when default menu grouping changes so saved drag order does not hide the update.
-const ORDER_KEY = 'admin_sidebar_order_v9';
+const ORDER_KEY = 'admin_sidebar_order_v10';
 
 function readOrder() {
   try {

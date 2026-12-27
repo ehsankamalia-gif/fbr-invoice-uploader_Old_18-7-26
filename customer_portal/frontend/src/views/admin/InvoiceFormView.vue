@@ -2,6 +2,7 @@
 import { reactive, ref, computed, onMounted, onUnmounted, nextTick } from 'vue';
 import { getInvoiceFormOptions, getInvoicePricePreview, getInvoicePricePreviewByModel, createInvoice, lookupCustomerByCnic, searchBusinessNames, getInvoiceStats } from '../../api/invoices';
 import FormField from '../../components/ui/FormField.vue';
+import AddressShortcodeField from '../../components/ui/AddressShortcodeField.vue';
 import SearchableSelect from '../../components/ui/SearchableSelect.vue';
 import LoadingSpinner from '../../components/ui/LoadingSpinner.vue';
 import { fmt } from '../../utils/format';
@@ -575,6 +576,13 @@ function onFormKeydown(event) {
     return;
   }
 
+  if (el.closest('#field-buyer_address') && typeof window.__expandAddressShortcode === 'function') {
+    if (window.__expandAddressShortcode(el)) {
+      event.preventDefault();
+      return;
+    }
+  }
+
   if (el.closest('#field-engine_number')) {
     event.preventDefault();
     submit();
@@ -1046,7 +1054,7 @@ async function copyFbrNumber() {
             />
           </div>
           <div id="field-buyer_address" data-field="buyer_address">
-            <FormField
+            <AddressShortcodeField
               label="Address" required placeholder="HOUSE/STREET, AREA, CITY"
               class="buyer-uppercase"
               :model-value="form.buyer_address" @update:modelValue="onAddressInput"

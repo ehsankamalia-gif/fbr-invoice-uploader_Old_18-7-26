@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { getManageCustomer, createManageCustomer, updateManageCustomer } from '../../api/manage';
 import { formatCnicValue, formatPhoneValue, cnicError, phoneError } from '../../utils/format';
 import FormField from '../../components/ui/FormField.vue';
+import AddressShortcodeField from '../../components/ui/AddressShortcodeField.vue';
 import LoadingSpinner from '../../components/ui/LoadingSpinner.vue';
 
 const route = useRoute();
@@ -105,7 +106,7 @@ async function submit() {
             :model-value="form.phone" @update:modelValue="onPhoneInput"
             :error="errors.phone?.[0]"
           />
-          <FormField label="Address" v-model="form.address" :error="errors.address?.[0]" span2 />
+          <AddressShortcodeField label="Address" v-model="form.address" :error="errors.address?.[0]" span2 />
         </div>
         <div class="flex justify-end space-x-4 mt-8 pt-6 border-t border-gray-100">
           <router-link :to="{ name: 'admin-manage-customers' }" class="px-6 py-3 bg-gray-200 text-gray-700 font-semibold rounded-lg hover:bg-gray-300 transition">

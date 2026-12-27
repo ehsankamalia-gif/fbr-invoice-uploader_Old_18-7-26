@@ -62,6 +62,14 @@
       || document.querySelector('#field-chassis_number .absolute.z-20');
     if (el.closest('#field-chassis_number') && chassisMenu) return;
 
+    if (el.closest('#field-buyer_address') && typeof window.__expandAddressShortcode === 'function') {
+      if (window.__expandAddressShortcode(el)) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+    }
+
     if (el.closest('#field-engine_number')) {
       event.preventDefault();
       event.stopPropagation();
