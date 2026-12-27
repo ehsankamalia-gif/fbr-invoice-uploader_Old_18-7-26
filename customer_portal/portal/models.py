@@ -835,3 +835,15 @@ class AuditLog(models.Model):
     class Meta:
         db_table = 'audit_logs'
         managed = False
+
+
+class AppConfiguration(models.Model):
+    """Desktop app_configurations row (shared MySQL). Portal only maps
+    address shortcodes here; other columns stay under the desktop app."""
+
+    id = models.IntegerField(primary_key=True)
+    address_shortcodes = models.JSONField(null=True, blank=True)
+
+    class Meta:
+        db_table = 'app_configurations'
+        managed = False

@@ -87,11 +87,9 @@ const defaultMainItems = [
     children: [
       { perm: 'create_invoices', label: 'Create Invoice', icon: 'fas fa-file-invoice-dollar', routeName: 'admin-invoice-create' },
       { perm: 'view_invoices', label: 'All Invoices', icon: 'fas fa-file-invoice', routeName: 'admin-invoices' },
-      { perm: 'manage_fbr_config', label: 'FBR Settings', icon: 'fas fa-cog', routeName: 'admin-fbr-config' },
       { perm: 'view_sales_reports', label: 'Sales Reports', icon: 'fas fa-chart-line', routeName: 'admin-sales-reports' },
       { perm: 'view_print_document', label: 'Print Document', icon: 'fas fa-print', routeName: 'admin-print-document' },
       { perm: 'manage_customers', label: 'Manage Customers', icon: 'fas fa-address-book', routeName: 'admin-manage-customers' },
-      { perms: ['create_invoices', 'manage_customers', 'manage_fbr_config'], label: 'Address Shortcodes', icon: 'fas fa-keyboard', routeName: 'admin-address-shortcodes' },
     ],
   },
   {
@@ -139,18 +137,25 @@ const defaultMainItems = [
   {
     type: 'group', label: 'Communication', icon: 'fas fa-comments', openKey: 'communication',
     children: [
-      { perms: ['view_sms', 'manage_sms'], label: 'SMS Configuration', icon: 'fas fa-sms', routeName: 'admin-sms-config' },
       { perm: 'manage_sms', label: 'Bulk SMS', icon: 'fas fa-paper-plane', routeName: 'admin-sms-bulk' },
       { perms: ['view_sms', 'manage_sms'], label: 'SMS Campaigns', icon: 'fas fa-list', routeName: 'admin-sms-campaigns' },
-      { perms: ['view_whatsapp', 'manage_whatsapp'], label: 'WhatsApp Connection', icon: 'fab fa-whatsapp', routeName: 'admin-whatsapp-connection' },
       { perms: ['view_whatsapp', 'manage_whatsapp'], label: 'WhatsApp Campaigns', icon: 'fas fa-bullhorn', routeName: 'admin-whatsapp-campaigns' },
     ],
   },
-  { perms: ['view_backup', 'manage_backup'], label: 'Professional Backup', icon: 'fas fa-database', routeName: 'admin-backup' },
+  {
+    type: 'group', label: 'Settings', icon: 'fas fa-cog', openKey: 'settings',
+    children: [
+      { perm: 'manage_fbr_config', label: 'FBR Settings', icon: 'fas fa-sliders-h', routeName: 'admin-fbr-config' },
+      { perms: ['create_invoices', 'manage_customers', 'manage_fbr_config'], label: 'Address Shortcodes', icon: 'fas fa-keyboard', routeName: 'admin-address-shortcodes' },
+      { perms: ['view_sms', 'manage_sms'], label: 'SMS Configuration', icon: 'fas fa-sms', routeName: 'admin-sms-config' },
+      { perms: ['view_whatsapp', 'manage_whatsapp'], label: 'WhatsApp Connection', icon: 'fab fa-whatsapp', routeName: 'admin-whatsapp-connection' },
+      { perms: ['view_backup', 'manage_backup'], label: 'Professional Backup', icon: 'fas fa-database', routeName: 'admin-backup' },
+    ],
+  },
 ];
 
 // Bump when default menu grouping changes so saved drag order does not hide the update.
-const ORDER_KEY = 'admin_sidebar_order_v10';
+const ORDER_KEY = 'admin_sidebar_order_v11';
 
 function readOrder() {
   try {

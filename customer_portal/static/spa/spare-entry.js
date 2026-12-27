@@ -426,7 +426,6 @@
       group('fbr', 'fa-file-invoice', 'FBR Invoices', false,
         sub('/custom-admin/invoices/create', 'fa-file-invoice-dollar', 'Create Invoice', false) +
         sub('/custom-admin/invoices', 'fa-file-invoice', 'All Invoices', false) +
-        sub('/custom-admin/invoices/fbr-config', 'fa-cog', 'FBR Settings', false) +
         sub('/custom-admin/sales-reports', 'fa-chart-line', 'Sales Reports', false) +
         sub('/custom-admin/print-document', 'fa-print', 'Print Document', false) +
         sub('/custom-admin/manage/customers', 'fa-address-book', 'Manage Customers', false)
@@ -462,13 +461,17 @@
         sub('/custom-admin/captured-data', 'fa-camera', 'Captured Data', false)
       ),
       group('communication', 'fa-comments', 'Communication', false,
-        sub('/custom-admin/sms-config', 'fa-sms', 'SMS Configuration', false) +
         sub('/custom-admin/sms-bulk', 'fa-paper-plane', 'Bulk SMS', false) +
         sub('/custom-admin/sms-campaigns', 'fa-list', 'SMS Campaigns', false) +
-        sub('/custom-admin/whatsapp-connection', 'fa-comment-dots', 'WhatsApp Connection', false) +
         sub('/custom-admin/whatsapp-campaigns', 'fa-bullhorn', 'WhatsApp Campaigns', false)
       ),
-      '<div class="sidebar-item flex items-center rounded-lg mb-1"><a href="/custom-admin/backup" class="sidebar-link flex-1 flex items-center px-4 py-3 rounded-lg sidebar-root-link"><i class="fas fa-database w-6 mr-3"></i>Professional Backup</a></div>',
+      group('settings', 'fa-cog', 'Settings', false,
+        sub('/custom-admin/invoices/fbr-config', 'fa-sliders-h', 'FBR Settings', false) +
+        sub('/custom-admin/address-shortcodes', 'fa-keyboard', 'Address Shortcodes', false) +
+        sub('/custom-admin/sms-config', 'fa-sms', 'SMS Configuration', false) +
+        sub('/custom-admin/whatsapp-connection', 'fa-comment-dots', 'WhatsApp Connection', false) +
+        sub('/custom-admin/backup', 'fa-database', 'Professional Backup', false)
+      ),
       '  </nav>',
       '</aside>',
       '<main class="flex-1" id="spare-entry-main"><div class="p-4 md:p-8" id="spare-entry-standalone-host"></div></main>',
