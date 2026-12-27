@@ -5,7 +5,7 @@ import FormField from '../../components/ui/FormField.vue';
 import AddressShortcodeField from '../../components/ui/AddressShortcodeField.vue';
 import SearchableSelect from '../../components/ui/SearchableSelect.vue';
 import LoadingSpinner from '../../components/ui/LoadingSpinner.vue';
-import { fmt } from '../../utils/format';
+import { fmt, formatMoney } from '../../utils/format';
 import {
   addressRule, amountRule, cnicRule, colorRule, discountRule, formatNtnValue, machineNumberRule,
   moneyNonNegativeRule, ntnNote, personNameRule, phoneRule, referenceUsinRule, requiredRule,
@@ -13,6 +13,7 @@ import {
 
 const loading = ref(true);
 const saving = ref(false);
+const confirmOpen = ref(false);
 const errorMessage = ref(''); // generic, not tied to a specific field
 const errors = ref({}); // DRF-style { field: [message] }, shown under each input
 const receipt = ref(null); // last submitted invoice, shown above the cleared form
@@ -211,7 +212,6 @@ async function runCnicLookup(formatted) {
 }
 
 function onCnicInput(val) {
-  if (receipt.value) dismissReceipt();
   const el = document.querySelector('#field-buyer_cnic input');
   const caret = el ? el.selectionStart : String(val || '').length;
   const formatted = formatCnicValue(val);
@@ -415,6 +415,44 @@ const totalAmount = computed(() => {
   const perUnit = (Number(form.sale_value) || 0) + (Number(form.tax_charged) || 0) + (Number(form.further_tax) || 0);
   return fmt(perUnit * qty);
 });
+
+const buyerTypeLabel = computed(() => {
+  if (newCustomerCnic.value) return 'Customer';
+  return form.buyer_type === 'DEALER' ? 'Dealer' : 'Customer';
+});
+
+const confirmPreview = computed(() => ({
+  invoiceNumber: nextInvoiceNumber.value || '—',
+  environment: fbrEnvironment.value || '—',
+  dated: new Date().toLocaleString('en-GB', {
+    day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
+  }),
+  businessName: form.business_name || '—',
+  buyerName: form.buyer_name || '—',
+  fatherName: form.buyer_father_name || '—',
+  cnic: form.buyer_cnic || '—',
+  ntn: form.buyer_ntn || '—',
+  phone: form.buyer_phone || '—',
+  address: form.buyer_address || '—',
+  buyerType: buyerTypeLabel.value,
+  model: selectedProductModel.value?.model_name || '—',
+  color: form.color || '—',
+  chassis: form.chassis_number || '—',
+  engine: form.engine_number || '—',
+  quantity: form.quantity || 1,
+  paymentMode: form.payment_mode || '—',
+  invoiceType: form.invoice_type || '—',
+  refUsin: form.ref_usin || '—',
+  saleValue: formatMoney(form.sale_value),
+  taxRate: form.tax_rate === '' || form.tax_rate == null ? '—' : String(form.tax_rate),
+  taxCharged: formatMoney(form.tax_charged),
+  furtherTax: formatMoney(form.further_tax),
+  discount: formatMoney(form.discount),
+  total: formatMoney(
+    ((Number(form.sale_value) || 0) + (Number(form.tax_charged) || 0) + (Number(form.further_tax) || 0))
+    * (Number(form.quantity) || 1),
+  ),
+}));
 
 const FIELD_LABELS = {
   buyer_cnic: 'CNIC',
@@ -625,7 +663,16 @@ function syncToolbarStuck() {
   toolbarStuck.value = bar.getBoundingClientRect().top <= stickAt + 1;
 }
 
+function onConfirmKeydown(event) {
+  if (!confirmOpen.value) return;
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    cancelConfirm();
+  }
+}
+
 onMounted(async () => {
+  window.__invoiceVueConfirm = true;
   await refreshFormOptions();
   loading.value = false;
   loadInvoiceStats();
@@ -633,11 +680,14 @@ onMounted(async () => {
   syncToolbarStuck();
   window.addEventListener('scroll', syncToolbarStuck, { passive: true });
   window.addEventListener('resize', syncToolbarStuck);
+  window.addEventListener('keydown', onConfirmKeydown);
 });
 onUnmounted(() => {
+  delete window.__invoiceVueConfirm;
   if (statsTimer) window.clearInterval(statsTimer);
   window.removeEventListener('scroll', syncToolbarStuck);
   window.removeEventListener('resize', syncToolbarStuck);
+  window.removeEventListener('keydown', onConfirmKeydown);
 });
 
 async function applyPriceFromModelColor() {
@@ -704,6 +754,14 @@ async function submit() {
     return;
   }
 
+  if (!confirmOpen.value) {
+    confirmOpen.value = true;
+    await nextTick();
+    document.getElementById('invoice-confirm-upload')?.focus();
+    return;
+  }
+
+  confirmOpen.value = false;
   saving.value = true;
   let createdOk = false;
   try {
@@ -852,6 +910,14 @@ function dismissReceipt() {
   copied.value = false;
 }
 
+function cancelConfirm() {
+  confirmOpen.value = false;
+}
+
+async function confirmUpload() {
+  await submit();
+}
+
 async function copyFbrNumber() {
   const number = receipt.value?.fbr_invoice_number;
   if (!number) return;
@@ -909,6 +975,7 @@ async function copyFbrNumber() {
     <LoadingSpinner v-if="loading" />
 
     <template v-else>
+    <Teleport to="body">
     <section
       v-if="receipt"
       id="invoice-receipt"
@@ -916,6 +983,7 @@ async function copyFbrNumber() {
       :class="receiptReady ? 'is-ready' : 'is-held'"
       role="status"
       aria-live="polite"
+      title="Drag to move"
     >
       <div class="fiscal-main">
         <p class="fiscal-kicker">
@@ -949,6 +1017,7 @@ async function copyFbrNumber() {
         <i class="fas fa-times"></i>
       </button>
     </section>
+    </Teleport>
 
     <div class="invoice-card bg-white rounded-xl p-8 card-shadow max-w-4xl">
       <div class="invoice-meta-row mb-6">
@@ -1217,6 +1286,110 @@ async function copyFbrNumber() {
       </form>
     </div>
     </template>
+
+    <Teleport to="body">
+      <div
+        v-if="confirmOpen"
+        id="invoice-confirm-dialog"
+        class="invoice-confirm-overlay"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="invoice-confirm-title"
+        @click.self="cancelConfirm"
+      >
+        <div class="invoice-confirm-card">
+          <header class="invoice-confirm-head">
+            <div>
+              <p class="invoice-confirm-kicker">Review before FBR upload</p>
+              <h2 id="invoice-confirm-title">Confirm this invoice</h2>
+              <p class="invoice-confirm-note">Check every field. Confirming will submit this invoice to FBR.</p>
+            </div>
+            <span
+              class="invoice-confirm-env"
+              :class="confirmPreview.environment === 'PRODUCTION' ? 'is-prod' : 'is-sand'"
+            >FBR {{ confirmPreview.environment }}</span>
+          </header>
+
+          <div class="invoice-confirm-paper">
+            <div class="invoice-confirm-meta">
+              <div>
+                <span>Invoice</span>
+                <strong>{{ confirmPreview.invoiceNumber }}</strong>
+              </div>
+              <div>
+                <span>Date</span>
+                <strong>{{ confirmPreview.dated }}</strong>
+              </div>
+            </div>
+
+            <h3>Buyer</h3>
+            <dl class="invoice-confirm-grid">
+              <div><dt>Business Name</dt><dd>{{ confirmPreview.businessName }}</dd></div>
+              <div><dt>Name</dt><dd>{{ confirmPreview.buyerName }}</dd></div>
+              <div><dt>Father Name</dt><dd>{{ confirmPreview.fatherName }}</dd></div>
+              <div><dt>CNIC</dt><dd>{{ confirmPreview.cnic }}</dd></div>
+              <div><dt>NTN</dt><dd>{{ confirmPreview.ntn }}</dd></div>
+              <div><dt>Phone</dt><dd>{{ confirmPreview.phone }}</dd></div>
+              <div class="span-2"><dt>Address</dt><dd>{{ confirmPreview.address }}</dd></div>
+              <div><dt>Buyer Type</dt><dd>{{ confirmPreview.buyerType }}</dd></div>
+            </dl>
+
+            <h3>Product &amp; Payment</h3>
+            <table class="invoice-confirm-table">
+              <thead>
+                <tr>
+                  <th>Model</th>
+                  <th>Color</th>
+                  <th>Chassis</th>
+                  <th>Engine</th>
+                  <th>Qty</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>{{ confirmPreview.model }}</td>
+                  <td>{{ confirmPreview.color }}</td>
+                  <td>{{ confirmPreview.chassis }}</td>
+                  <td>{{ confirmPreview.engine }}</td>
+                  <td>{{ confirmPreview.quantity }}</td>
+                </tr>
+              </tbody>
+            </table>
+            <dl class="invoice-confirm-grid">
+              <div><dt>Payment Mode</dt><dd>{{ confirmPreview.paymentMode }}</dd></div>
+              <div><dt>Invoice Type</dt><dd>{{ confirmPreview.invoiceType }}</dd></div>
+              <div v-if="confirmPreview.refUsin !== '—'" class="span-2">
+                <dt>Reference USIN</dt><dd>{{ confirmPreview.refUsin }}</dd>
+              </div>
+            </dl>
+
+            <h3>Pricing</h3>
+            <dl class="invoice-confirm-totals">
+              <div><dt>Sale Value</dt><dd>Rs. {{ confirmPreview.saleValue }}</dd></div>
+              <div><dt>Tax Rate</dt><dd>{{ confirmPreview.taxRate }}%</dd></div>
+              <div><dt>Tax Charged</dt><dd>Rs. {{ confirmPreview.taxCharged }}</dd></div>
+              <div><dt>Further Tax</dt><dd>Rs. {{ confirmPreview.furtherTax }}</dd></div>
+              <div><dt>Discount</dt><dd>Rs. {{ confirmPreview.discount }}</dd></div>
+              <div class="is-total"><dt>Total Amount</dt><dd>Rs. {{ confirmPreview.total }}</dd></div>
+            </dl>
+          </div>
+
+          <footer class="invoice-confirm-actions">
+            <button type="button" class="invoice-confirm-cancel" @click="cancelConfirm">Cancel</button>
+            <button
+              id="invoice-confirm-upload"
+              type="button"
+              class="invoice-confirm-upload"
+              :disabled="saving"
+              @click="confirmUpload"
+            >
+              <i class="fas fa-paper-plane mr-2"></i>
+              {{ saving ? 'Uploading to FBR...' : 'Confirm & Upload to FBR' }}
+            </button>
+          </footer>
+        </div>
+      </div>
+    </Teleport>
   </div>
 </template>
 
@@ -1299,19 +1472,36 @@ async function copyFbrNumber() {
 }
 
 .fiscal-receipt {
-  scroll-margin-top: 5.5rem;
-  position: relative;
+  position: fixed;
+  z-index: 48;
+  right: 1.25rem;
+  bottom: 1.25rem;
+  left: auto;
+  top: auto;
   display: flex;
   align-items: center;
   gap: 1.5rem;
-  max-width: 56rem;
-  margin-bottom: 1.25rem;
+  width: min(40rem, calc(100vw - 2.5rem));
+  max-width: min(40rem, calc(100vw - 2.5rem));
+  max-height: calc(100vh - 6.5rem);
+  overflow: auto;
+  margin: 0;
   padding: 1.25rem 3rem 1.25rem 1.35rem;
   background: #ffffff;
   border: 1px solid #bbf7d0;
   border-left: 5px solid #15803d;
   border-radius: 16px;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 12px 28px -18px rgba(21, 128, 61, 0.55);
+  box-shadow: 0 10px 40px -12px rgba(15, 23, 42, 0.35), 0 12px 28px -18px rgba(21, 128, 61, 0.55);
+  pointer-events: auto;
+  cursor: grab;
+  user-select: none;
+}
+.fiscal-receipt.is-dragging {
+  cursor: grabbing;
+}
+.fiscal-receipt button {
+  cursor: pointer;
+  user-select: auto;
 }
 .fiscal-receipt.is-held {
   border-color: #fde68a;
@@ -1415,8 +1605,18 @@ async function copyFbrNumber() {
 }
 .fiscal-dismiss:hover { color: #0f172a; background: #f1f5f9; }
 @media (max-width: 640px) {
-  .fiscal-receipt { flex-direction: column; align-items: flex-start; padding-right: 2.75rem; }
+  .fiscal-receipt {
+    flex-direction: column;
+    align-items: flex-start;
+    right: 0.75rem;
+    bottom: 0.75rem;
+    width: calc(100vw - 1.5rem);
+    max-width: calc(100vw - 1.5rem);
+    max-height: 42vh;
+    padding-right: 2.75rem;
+  }
   .fiscal-number { font-size: 1.25rem; }
+  .fiscal-qr img { width: 88px; height: 88px; }
 }
 
 .invoice-meta {
@@ -1835,5 +2035,190 @@ async function copyFbrNumber() {
 }
 @media (min-width: 640px) {
   .fbr-advanced-body { grid-template-columns: 1fr 1fr; }
+}
+</style>
+
+<style>
+/* Teleported onto body; keep the float even if scoped attributes are missing. */
+#invoice-receipt.fiscal-receipt {
+  position: fixed;
+  z-index: 48;
+  right: 1.25rem;
+  bottom: 1.25rem;
+  left: auto;
+  top: auto;
+  width: min(40rem, calc(100vw - 2.5rem));
+  max-width: min(40rem, calc(100vw - 2.5rem));
+  max-height: calc(100vh - 6.5rem);
+  overflow: auto;
+  margin: 0;
+}
+
+.invoice-confirm-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 1.25rem;
+  overflow: auto;
+  background: rgba(15, 23, 42, 0.45);
+}
+.invoice-confirm-card {
+  width: min(52rem, 100%);
+  margin: auto;
+  background: #fff;
+  border-radius: 16px;
+  box-shadow: 0 24px 64px -20px rgba(15, 23, 42, 0.45);
+}
+.invoice-confirm-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: flex-start;
+  padding: 1.25rem 1.35rem 1rem;
+  border-bottom: 1px solid #e2e8f0;
+}
+.invoice-confirm-kicker {
+  margin: 0 0 0.2rem;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #166534;
+}
+.invoice-confirm-head h2 {
+  margin: 0;
+  font-size: 1.35rem;
+  font-weight: 800;
+  color: #0f172a;
+}
+.invoice-confirm-note {
+  margin: 0.35rem 0 0;
+  font-size: 0.9rem;
+  color: #475569;
+}
+.invoice-confirm-env {
+  flex-shrink: 0;
+  padding: 0.35rem 0.7rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+.invoice-confirm-env.is-prod { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
+.invoice-confirm-env.is-sand { background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; }
+.invoice-confirm-paper { padding: 1.15rem 1.35rem 0.5rem; }
+.invoice-confirm-meta {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+  padding: 0.85rem 1rem;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+}
+.invoice-confirm-meta span {
+  display: block;
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #64748b;
+}
+.invoice-confirm-meta strong { font-size: 1.05rem; color: #0f172a; }
+.invoice-confirm-paper h3 {
+  margin: 1rem 0 0.55rem;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #1d4ed8;
+}
+.invoice-confirm-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.65rem 1rem;
+  margin: 0;
+}
+.invoice-confirm-grid .span-2 { grid-column: 1 / -1; }
+.invoice-confirm-grid dt, .invoice-confirm-totals dt {
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #64748b;
+}
+.invoice-confirm-grid dd, .invoice-confirm-totals dd {
+  margin: 0.1rem 0 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: #0f172a;
+  word-break: break-word;
+}
+.invoice-confirm-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+}
+.invoice-confirm-table th, .invoice-confirm-table td {
+  border: 1px solid #e2e8f0;
+  padding: 0.5rem 0.6rem;
+  text-align: left;
+}
+.invoice-confirm-table th {
+  background: #f1f5f9;
+  font-size: 0.7rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #475569;
+}
+.invoice-confirm-totals {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.45rem 1rem;
+  margin: 0 0 0.5rem;
+}
+.invoice-confirm-totals .is-total {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 0.4rem;
+  padding: 0.7rem 0.85rem;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 10px;
+}
+.invoice-confirm-totals .is-total dt, .invoice-confirm-totals .is-total dd {
+  margin: 0;
+  font-size: 1.05rem;
+  color: #1e3a8a;
+}
+.invoice-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.75rem;
+  padding: 1rem 1.35rem 1.2rem;
+  border-top: 1px solid #e2e8f0;
+}
+.invoice-confirm-cancel, .invoice-confirm-upload {
+  padding: 0.7rem 1.1rem;
+  border-radius: 10px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.invoice-confirm-cancel { border: 1px solid #cbd5e1; background: #fff; color: #334155; }
+.invoice-confirm-upload {
+  border: 0;
+  color: #fff;
+  background: linear-gradient(135deg, #16a34a, #15803d);
+}
+.invoice-confirm-upload:disabled { opacity: 0.6; cursor: not-allowed; }
+@media (max-width: 640px) {
+  .invoice-confirm-grid, .invoice-confirm-totals, .invoice-confirm-meta { grid-template-columns: 1fr; }
+  .invoice-confirm-actions { flex-direction: column-reverse; }
+  .invoice-confirm-table { display: block; overflow-x: auto; }
 }
 </style>

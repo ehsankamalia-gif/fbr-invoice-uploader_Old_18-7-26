@@ -22,9 +22,7 @@
     '.invoice-form .invoice-page-toolbar.is-stuck h1{font-size:1.35rem;margin-bottom:0;}',
     '.invoice-form .invoice-page-toolbar.is-stuck .invoice-toolbar-lede,',
     '.invoice-form .invoice-page-toolbar.is-stuck > div > p.text-gray-600{display:none;}',
-    '.invoice-form .invoice-card,',
-    '.invoice-form .fiscal-receipt{position:relative;z-index:1;}',
-    '.invoice-form .fiscal-receipt{scroll-margin-top:7.5rem;}',
+    '.invoice-form .invoice-card{position:relative;z-index:1;}',
   ].join('');
   document.head.appendChild(style);
 
