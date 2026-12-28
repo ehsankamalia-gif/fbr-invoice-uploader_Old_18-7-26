@@ -6,6 +6,39 @@
   border-radius: 12px;
   padding: 16px;
 }
+.print-doc-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 1rem;
+  position: relative;
+  z-index: 5;
+}
+.print-doc-tabs > button {
+  height: 38px;
+  padding: 0 14px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #fff;
+  color: #0f172a;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.print-doc-tabs > button.is-on {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #fff;
+}
+.print-doc-tabs-print {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+[data-print-tab-panel] { display: none; }
+[data-print-tab-panel].is-on { display: block; }
 .honda-print-preview-wrap p.honda-print-hint {
   margin: 0 0 12px;
   font-size: 13px;
@@ -357,6 +390,11 @@
     text-align: center !important;
   }
   .honda-style-bar { display: none !important; }
+  .print-doc-tabs { display: none !important; }
+  [data-print-tab-panel="form"] { display: none !important; }
+  [data-print-tab-panel="invoice"],
+  [data-print-tab-panel="authority"],
+  [data-print-tab-panel].is-on,
   .honda-print-preview-wrap {
     display: block !important;
     background: transparent !important;

@@ -127,6 +127,15 @@ const printCc = computed(() => {
 const printSerial = computed(() => String(result.value?.serial_number || result.value?.invoice_number || '').trim());
 const printDealer = computed(() => String(result.value?.organization?.name || '').trim());
 const showAuthorityYear = ref(false);
+const printTab = ref('form');
+
+function setPrintTab(tab) {
+  printTab.value = tab === 'invoice' || tab === 'authority' ? tab : 'form';
+  nextTick(() => {
+    if (printTab.value === 'invoice') window.dispatchEvent(new CustomEvent('honda-sheet-ready'));
+    if (printTab.value === 'authority') window.dispatchEvent(new CustomEvent('honda-authority-ready'));
+  });
+}
 
 async function loadChassisOptions() {
   listLoading.value = true;
@@ -246,6 +255,7 @@ async function lookup() {
   error.value = '';
   result.value = null;
   showAuthorityYear.value = false;
+  printTab.value = 'form';
   loading.value = true;
   try {
     result.value = await lookupPrintDocument(value);
@@ -312,7 +322,22 @@ onBeforeUnmount(() => {
 
     <p v-if="error" class="text-red-600 mb-4">{{ error }}</p>
 
-    <div v-if="result" class="bg-white rounded-xl p-8 card-shadow print:shadow-none">
+    <div v-if="result" data-print-tabs="vue">
+      <div class="print-doc-tabs print:hidden">
+        <button type="button" :class="{ 'is-on': printTab === 'form' }" @click="setPrintTab('form')">Form</button>
+        <button type="button" :class="{ 'is-on': printTab === 'invoice' }" @click="setPrintTab('invoice')">Invoice</button>
+        <button type="button" :class="{ 'is-on': printTab === 'authority' }" @click="setPrintTab('authority')">Authority letter</button>
+        <span class="print-doc-tabs-print">
+          <button type="button" class="px-4 py-2 border rounded-lg" title="Print onto Honda invoice pad" @click="printPage('invoice')">
+            <i class="fas fa-print mr-2"></i>Print Honda pad
+          </button>
+          <button type="button" class="px-4 py-2 border rounded-lg" title="Print onto Honda authority letter" @click="printPage('authority')">
+            <i class="fas fa-print mr-2"></i>Print Authority letter
+          </button>
+        </span>
+      </div>
+
+    <div v-show="printTab === 'form'" data-print-tab-panel="form" :class="{ 'is-on': printTab === 'form' }" class="bg-white rounded-xl p-8 card-shadow print:shadow-none">
       <div class="flex justify-between items-start mb-6">
         <div>
           <div class="flex items-center gap-3 mb-2">
@@ -336,12 +361,6 @@ onBeforeUnmount(() => {
             <img v-if="qrSrc" :src="qrSrc" alt="FBR invoice QR code" class="object-contain border rounded-lg p-1 bg-white mx-auto" style="width:1in;height:1in" />
             <p class="font-semibold font-mono text-sm mt-2 max-w-[12rem] break-all">{{ fbrInvoiceNumber || '—' }}</p>
           </div>
-          <button @click="printPage('invoice')" class="px-4 py-2 border rounded-lg" title="Print onto Honda invoice pad">
-            <i class="fas fa-print mr-2"></i>Print Honda pad
-          </button>
-          <button @click="printPage('authority')" class="px-4 py-2 border rounded-lg" title="Print onto Honda authority letter">
-            <i class="fas fa-print mr-2"></i>Print Authority letter
-          </button>
         </div>
       </div>
       <dl class="grid md:grid-cols-2 gap-4 text-sm">
@@ -418,7 +437,7 @@ onBeforeUnmount(() => {
       </dl>
     </div>
 
-    <div v-if="result" id="honda-print-preview-wrap" class="honda-print-preview-wrap" data-honda-print="vue">
+    <div v-show="printTab === 'invoice'" data-print-tab-panel="invoice" :class="{ 'is-on': printTab === 'invoice' }" id="honda-print-preview-wrap" class="honda-print-preview-wrap" data-honda-print="vue">
       <p class="honda-print-hint print:hidden">
         Edit name, father, address, date, or year above if needed. Click a pad value to change size, color, and font. Drag it onto the matching line. Then print (A4, 100%, no margins).
       </p>
@@ -448,7 +467,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div v-if="result" id="honda-authority-preview-wrap" class="honda-print-preview-wrap" data-honda-authority="vue">
+    <div v-show="printTab === 'authority'" data-print-tab-panel="authority" :class="{ 'is-on': printTab === 'authority' }" id="honda-authority-preview-wrap" class="honda-print-preview-wrap" data-honda-authority="vue">
       <p class="honda-print-hint print:hidden">
         Authority letter pad. Drag values onto date and customer lines. Year is optional. Click a value for size, color, and font. Then print (A4, 100%, no margins).
       </p>
@@ -466,6 +485,7 @@ onBeforeUnmount(() => {
         <span class="hp-value" data-hp-key="nameBot">{{ buyerLine }}</span>
         <span class="hp-value hp-wrap" data-hp-key="addrBot">{{ buyerAddress }}</span>
       </div>
+    </div>
     </div>
 
     <Teleport to="body">
