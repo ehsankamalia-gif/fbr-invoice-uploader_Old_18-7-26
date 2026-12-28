@@ -43,6 +43,7 @@
     var saveTimer = null;
     var selectedKey = '';
     var dragging = false;
+    var layoutLocked = true;
     var CENTER_KEYS = cfg.centerKeys || {};
 
     function isCenterKey(key) {
@@ -246,6 +247,30 @@
       }
     }
 
+    function applyLockClass() {
+      var sheet = sheetEl();
+      var wrap = sheet && sheet.closest('.honda-print-preview-wrap');
+      if (wrap) wrap.classList.toggle('hp-layout-locked', layoutLocked);
+      if (sheet) sheet.classList.toggle('hp-layout-locked', layoutLocked);
+      var bar = document.getElementById(BAR_ID);
+      if (!bar) return;
+      var btn = bar.querySelector('[data-hp-lock]');
+      if (!btn) return;
+      btn.classList.toggle('is-locked', layoutLocked);
+      btn.setAttribute('aria-pressed', layoutLocked ? 'true' : 'false');
+      btn.title = layoutLocked
+        ? 'Unlock to reposition fields'
+        : 'Lock fields so they cannot be dragged';
+      btn.innerHTML = layoutLocked
+        ? '<i class="fas fa-lock" aria-hidden="true"></i> Layout locked'
+        : '<i class="fas fa-lock-open" aria-hidden="true"></i> Lock layout';
+    }
+
+    function setLayoutLocked(on) {
+      layoutLocked = !!on;
+      applyLockClass();
+    }
+
     function onPointerDown(event) {
       if (event.button != null && event.button !== 0) return;
       if (event.target && event.target.closest && event.target.closest('.honda-style-bar')) return;
@@ -255,6 +280,7 @@
       event.preventDefault();
       var key = el.getAttribute('data-hp-key');
       selectField(el);
+      if (layoutLocked) return;
       var startX = event.clientX;
       var startY = event.clientY;
       var startLeft = readMm(sheet, el, 'left');
@@ -333,6 +359,9 @@
         return '<option value="' + row[0].replace(/"/g, '&quot;') + '">' + row[1] + '</option>';
       }).join('');
       bar.innerHTML = [
+        '<button type="button" class="honda-layout-lock is-locked" data-hp-lock aria-pressed="true" title="Unlock to reposition fields">',
+        '<i class="fas fa-lock" aria-hidden="true"></i> Layout locked',
+        '</button>',
         '<span class="honda-style-target" data-hp-target>Select a field</span>',
         '<div class="honda-style-controls">',
         '<span class="honda-style-group">',
@@ -363,6 +392,11 @@
         event.stopPropagation();
       });
       bar.addEventListener('click', function (event) {
+        var lockBtn = event.target.closest('[data-hp-lock]');
+        if (lockBtn) {
+          setLayoutLocked(!layoutLocked);
+          return;
+        }
         var sizeBtn = event.target.closest('[data-hp-size]');
         if (sizeBtn) {
           bumpSize(Number(sizeBtn.getAttribute('data-hp-size')));
@@ -400,8 +434,15 @@
       var el = fieldEl(selectedKey);
       var enabled = !!el;
       bar.classList.toggle('is-idle', !enabled);
+      applyLockClass();
       var controls = bar.querySelectorAll('input, select, button');
-      for (var i = 0; i < controls.length; i += 1) controls[i].disabled = !enabled;
+      for (var i = 0; i < controls.length; i += 1) {
+        if (controls[i].hasAttribute('data-hp-lock')) {
+          controls[i].disabled = false;
+          continue;
+        }
+        controls[i].disabled = !enabled;
+      }
       if (!enabled) {
         if (target) target.textContent = 'Select a field';
         var idleToggles = bar.querySelectorAll('[data-hp-toggle]');
@@ -529,6 +570,7 @@
       if (!sheetEl()) return;
       var go = function () {
         ensureToolbar();
+        applyLockClass();
         applyLayout();
         bindDrag();
         restoreSelection();

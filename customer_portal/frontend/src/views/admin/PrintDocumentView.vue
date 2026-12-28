@@ -439,7 +439,7 @@ onBeforeUnmount(() => {
 
     <div v-show="printTab === 'invoice'" data-print-tab-panel="invoice" :class="{ 'is-on': printTab === 'invoice' }" id="honda-print-preview-wrap" class="honda-print-preview-wrap" data-honda-print="vue">
       <p class="honda-print-hint print:hidden">
-        Edit name, father, address, date, or year above if needed. Click a pad value to change size, color, and font. Drag it onto the matching line. Then print (A4, 100%, no margins).
+        Edit name, father, address, date, or year above if needed. Layout is locked so fields cannot be dragged by accident. Unlock layout to reposition, then lock again. Click a pad value to change size, color, and font. Then print (A4, 100%, no margins).
       </p>
       <div id="honda-invoice-print">
         <span class="hp-value hp-fbr-logo" data-hp-key="fbrLogo">
@@ -469,7 +469,7 @@ onBeforeUnmount(() => {
 
     <div v-show="printTab === 'authority'" data-print-tab-panel="authority" :class="{ 'is-on': printTab === 'authority' }" id="honda-authority-preview-wrap" class="honda-print-preview-wrap" data-honda-authority="vue">
       <p class="honda-print-hint print:hidden">
-        Authority letter pad. Drag values onto date and customer lines. Year is optional. Click a value for size, color, and font. Then print (A4, 100%, no margins).
+        Authority letter pad. Layout is locked so fields cannot be dragged by accident. Unlock layout to reposition, then lock again. Year is optional. Click a value for size, color, and font. Then print (A4, 100%, no margins).
       </p>
       <label class="honda-print-hint honda-authority-opt print:hidden">
         <input type="checkbox" data-authority-show-year v-model="showAuthorityYear">

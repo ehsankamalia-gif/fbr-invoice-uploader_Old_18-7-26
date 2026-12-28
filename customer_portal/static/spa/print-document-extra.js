@@ -585,7 +585,7 @@
       wrap.id = 'honda-print-preview-wrap';
       wrap.className = 'honda-print-preview-wrap';
       wrap.setAttribute('data-print-tab-panel', 'invoice');
-      wrap.innerHTML = '<p class="honda-print-hint">Edit name, father, address, or date above if needed. Click a pad value to change size, color, and font. Drag it onto the matching line. Then print (A4, 100%, no margins).</p><div id="honda-invoice-print"></div>';
+      wrap.innerHTML = '<p class="honda-print-hint">Edit name, father, address, or date above if needed. Layout is locked so fields cannot be dragged by accident. Unlock layout to reposition, then lock again. Click a pad value to change size, color, and font. Then print (A4, 100%, no margins).</p><div id="honda-invoice-print"></div>';
       var card = document.querySelector('.print\\:shadow-none');
       if (card && card.parentNode) card.parentNode.appendChild(wrap);
       else document.body.appendChild(wrap);
@@ -662,7 +662,7 @@
       wrap.id = 'honda-authority-preview-wrap';
       wrap.className = 'honda-print-preview-wrap';
       wrap.setAttribute('data-print-tab-panel', 'authority');
-      wrap.innerHTML = '<p class="honda-print-hint">Authority letter pad. Drag values onto date and customer lines. Year is optional. Click a value for size, color, and font. Then print (A4, 100%, no margins).</p><label class="honda-print-hint honda-authority-opt print:hidden"><input type="checkbox" data-authority-show-year> Show year</label><div id="honda-authority-print"></div>';
+      wrap.innerHTML = '<p class="honda-print-hint">Authority letter pad. Layout is locked so fields cannot be dragged by accident. Unlock layout to reposition, then lock again. Year is optional. Click a value for size, color, and font. Then print (A4, 100%, no margins).</p><label class="honda-print-hint honda-authority-opt print:hidden"><input type="checkbox" data-authority-show-year> Show year</label><div id="honda-authority-print"></div>';
       var invoiceWrap = document.getElementById('honda-print-preview-wrap');
       if (invoiceWrap && invoiceWrap.parentNode) invoiceWrap.parentNode.appendChild(wrap);
       else document.body.appendChild(wrap);

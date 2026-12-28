@@ -141,6 +141,40 @@
   border-color: #2563eb;
   color: #1d4ed8;
 }
+.honda-layout-lock {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: auto !important;
+  height: 32px;
+  padding: 0 10px;
+  font-size: 13px;
+  font-weight: 700;
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.honda-layout-lock.is-locked {
+  background: #ecfdf5;
+  border-color: #059669;
+  color: #047857;
+}
+.honda-layout-lock:not(.is-locked) {
+  background: #fffbeb;
+  border-color: #d97706;
+  color: #b45309;
+}
+.honda-print-preview-wrap.hp-layout-locked .hp-value,
+#honda-invoice-print.hp-layout-locked .hp-value,
+#honda-authority-print.hp-layout-locked .hp-value {
+  cursor: default;
+}
+.honda-print-preview-wrap:not(.hp-layout-locked) #honda-invoice-print,
+.honda-print-preview-wrap:not(.hp-layout-locked) #honda-authority-print {
+  box-shadow: 0 8px 24px rgba(217, 119, 6, 0.18);
+  outline: 2px dashed #f59e0b;
+  outline-offset: -2px;
+}
 .honda-style-bar input[type="number"] {
   width: 4rem;
   text-align: center;
