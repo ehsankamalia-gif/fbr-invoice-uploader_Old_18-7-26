@@ -50,22 +50,44 @@ SECRET_KEY = _django_secret_key()
 # exposed tracebacks on any host.
 DEBUG = os.getenv('DJANGO_DEBUG', 'False') == 'True'
 
-# Remote LAN / Tailscale / public IP access.
-PORTAL_REMOTE_HOST = (os.getenv("PORTAL_REMOTE_HOST") or "100.65.124.111").strip()
-PORTAL_PUBLIC_HOST = (os.getenv("PORTAL_PUBLIC_HOST") or "223.123.76.14").strip()
+# Extra hosts (LAN IP, public IP, tunnel, Tailscale) come from the environment
+# only — never from source defaults.
+PORTAL_REMOTE_HOST = (os.getenv("PORTAL_REMOTE_HOST") or "").strip()
+PORTAL_PUBLIC_HOST = (os.getenv("PORTAL_PUBLIC_HOST") or "").strip()
 PORTAL_BIND_PORT = (os.getenv("PORTAL_BIND_PORT") or "8000").strip()
-PORTAL_CLOUDFLARE_HOST = (
-    os.getenv("PORTAL_CLOUDFLARE_HOST") or "format-ser-projection-carter.trycloudflare.com"
-).strip()
-PORTAL_TAILSCALE_HOST = (
-    os.getenv("PORTAL_TAILSCALE_HOST") or "ehsantraders.tail6aac36.ts.net"
-).strip()
+PORTAL_CLOUDFLARE_HOST = (os.getenv("PORTAL_CLOUDFLARE_HOST") or "").strip()
+PORTAL_TAILSCALE_HOST = (os.getenv("PORTAL_TAILSCALE_HOST") or "").strip()
 
-_allowed = os.getenv(
-    "DJANGO_ALLOWED_HOSTS",
-    f"localhost,127.0.0.1,0.0.0.0,{PORTAL_REMOTE_HOST},{PORTAL_PUBLIC_HOST},{PORTAL_CLOUDFLARE_HOST},{PORTAL_TAILSCALE_HOST}",
-)
+
+def _portal_extra_hosts():
+    return [
+        host for host in (
+            PORTAL_REMOTE_HOST,
+            PORTAL_PUBLIC_HOST,
+            PORTAL_CLOUDFLARE_HOST,
+            PORTAL_TAILSCALE_HOST,
+        )
+        if host
+    ]
+
+
+def _origins_for(host):
+    if not host:
+        return []
+    origins = [f"http://{host}", f"https://{host}"]
+    if PORTAL_BIND_PORT:
+        origins.extend([
+            f"http://{host}:{PORTAL_BIND_PORT}",
+            f"https://{host}:{PORTAL_BIND_PORT}",
+        ])
+    return origins
+
+
+_allowed = os.getenv("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,0.0.0.0")
 ALLOWED_HOSTS = [host.strip() for host in _allowed.split(",") if host.strip()]
+for _host in _portal_extra_hosts():
+    if _host not in ALLOWED_HOSTS:
+        ALLOWED_HOSTS.append(_host)
 
 _csrf_raw = os.getenv("DJANGO_CSRF_TRUSTED_ORIGINS", "")
 if _csrf_raw.strip():
@@ -74,15 +96,11 @@ else:
     CSRF_TRUSTED_ORIGINS = [
         "http://localhost:8000",
         "http://127.0.0.1:8000",
-        f"http://{PORTAL_REMOTE_HOST}:{PORTAL_BIND_PORT}",
-        f"http://{PORTAL_REMOTE_HOST}",
-        f"http://{PORTAL_PUBLIC_HOST}:{PORTAL_BIND_PORT}",
-        f"http://{PORTAL_PUBLIC_HOST}",
-        f"https://{PORTAL_CLOUDFLARE_HOST}",
-        f"http://{PORTAL_CLOUDFLARE_HOST}",
-        f"https://{PORTAL_TAILSCALE_HOST}",
-        f"http://{PORTAL_TAILSCALE_HOST}",
     ]
+    for _host in _portal_extra_hosts():
+        for _origin in _origins_for(_host):
+            if _origin not in CSRF_TRUSTED_ORIGINS:
+                CSRF_TRUSTED_ORIGINS.append(_origin)
 
 INSTALLED_APPS = [
     'django.contrib.admin',
@@ -109,7 +127,7 @@ REST_FRAMEWORK = {
 
 # Bumped on each frontend build; used as a cache-busting query param on the
 # SPA's built assets (see templates/spa/shell.html).
-SPA_BUILD_VERSION = '133'
+SPA_BUILD_VERSION = '139'
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',

@@ -5,7 +5,7 @@ The live site is served by Waitress (not Django runserver).
 GitHub stores PROGRAM CODE only. It never stores invoices, customers, or .env.
 
 Office PC (live)
-  https://ehsantraders.tail6aac36.ts.net/
+  Tailscale / remote URL: PORTAL_TAILSCALE_HOST in .env (not in source)
   http://127.0.0.1:8000/custom-admin/
 
 ------------------------------------------------------------
