@@ -32,13 +32,21 @@ logger = logging.getLogger(__name__)
 
 
 def generate_qr_code_base64(data: str) -> str:
-    """Encodes `data` (the FBR-issued fiscal invoice number) into a QR PNG,
-    returned as base64 - same approach the desktop app uses for the printed
-    invoice's QR code (app/qt_ui/main_window.py generates it locally with
-    the qrcode package rather than expecting FBR to return an image)."""
-    qr = qrcode.QRCode(version=1, box_size=10, border=2)
-    qr.add_data(data)
-    qr.make(fit=True)
+    """Encodes `data` (the FBR-issued fiscal invoice number) into a Version 2
+    (25×25) QR PNG, returned as base64. Print size is 0.70–1.00 inch on the
+    Honda pad (default 1.00 inch)."""
+    payload = (data or '').strip()
+    qr = qrcode.QRCode(
+        version=2,
+        error_correction=qrcode.constants.ERROR_CORRECT_M,
+        box_size=12,
+        border=2,
+    )
+    qr.add_data(payload)
+    try:
+        qr.make(fit=False)
+    except Exception:
+        qr.make(fit=True)
     img = qr.make_image(fill_color='black', back_color='white')
     buf = io.BytesIO()
     img.save(buf, format='PNG')

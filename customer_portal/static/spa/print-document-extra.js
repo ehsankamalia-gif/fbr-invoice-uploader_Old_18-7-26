@@ -6,7 +6,12 @@
   if (window.__printDocumentExtra) return;
   window.__printDocumentExtra = true;
 
-  var last = { buyer: '', father: '', address: '', color: '' };
+  var last = {
+    buyer: '', father: '', address: '', color: '', year: '',
+    invoice_number: '', datetime: '', date: '', chassis: '', engine: '', model: '',
+    sale_value: '', tax: '', further_tax: '', total: '',
+    fbr: '', qr: '', serial: '', dealer: '',
+  };
   var relation = 'S/O';
   var painting = false;
 
@@ -22,6 +27,15 @@
   function clean(value) {
     var text = String(value || '').trim();
     if (!text || /^n\/a$/i.test(text) || text === '—') return '';
+    return text;
+  }
+
+  function usableFather(value) {
+    var text = clean(value);
+    if (!text) return '';
+    if (/date\s*of\s*birth|age\s*group|father\s*\/?\s*husband|^s\/o$|^d\/o$|^w\/o$/i.test(text)) return '';
+    var letters = (text.match(/[A-Za-z]/g) || []).length;
+    if (letters < 3) return '';
     return text;
   }
 
@@ -46,18 +60,39 @@
     if (!data || typeof data !== 'object') return;
     if (!(data.buyer || data.invoice_number || data.father_name)) return;
     last.buyer = data.buyer || '';
-    last.father = data.father_name || '';
+    last.father = usableFather(data.father_name);
     last.address = data.address || '';
     last.color = data.color || '';
+    last.year = data.year || '';
+    last.invoice_number = data.invoice_number || '';
+    last.datetime = data.datetime || '';
+    last.date = fmtDate(data.datetime);
+    last.chassis = data.chassis || '';
+    last.engine = data.engine || '';
+    last.model = data.model || '';
+    last.sale_value = data.sale_value != null ? data.sale_value : '';
+    last.tax = data.tax_charged != null ? data.tax_charged : '';
+    last.further_tax = data.further_tax != null ? data.further_tax : '';
+    last.total = data.total != null ? data.total : '';
+    last.fbr = data.fbr_invoice_number || '';
+    last.qr = data.qr_code_base64 || '';
+    last.serial = data.serial_number || data.invoice_number || '';
+    last.dealer = (data.organization && data.organization.name) || '';
+    showYear = false;
     window.setTimeout(paint, 30);
     window.setTimeout(paint, 200);
     window.setTimeout(paint, 600);
+    window.setTimeout(buildHondaSheet, 80);
+    window.setTimeout(buildHondaSheet, 400);
+    window.setTimeout(buildAuthoritySheet, 90);
+    window.setTimeout(buildAuthoritySheet, 420);
   }
 
   function resultDl() {
     var dls = document.querySelectorAll('dl');
     for (var i = 0; i < dls.length; i += 1) {
-      if (/Buyer/i.test(dls[i].textContent || '')) return dls[i];
+      var text = dls[i].textContent || '';
+      if (/Chassis/i.test(text) && /(Buyer|Father \/ Husband|\bName\b)/i.test(text)) return dls[i];
     }
     return null;
   }
@@ -92,6 +127,129 @@
     else dl.appendChild(colorWrap);
   }
 
+  function fieldOf(dl, label) {
+    var dts = dl.querySelectorAll('dt');
+    for (var i = 0; i < dts.length; i += 1) {
+      var text = (dts[i].textContent || '').trim();
+      if (text === label || (label === 'Name' && text === 'Buyer')) return dts[i].parentNode;
+    }
+    return null;
+  }
+
+  function bindEdit(el, field) {
+    if (!el || el.__printBound) return;
+    el.__printBound = true;
+    el.addEventListener('input', function () {
+      if (field === 'relation') {
+        relation = el.value || 'S/O';
+      } else {
+        last[field] = el.value;
+      }
+      updatePadFields();
+    });
+  }
+
+  function setEditValue(el, value) {
+    if (!el) return;
+    if (document.activeElement === el) return;
+    var next = value == null ? '' : String(value);
+    if (el.value !== next) el.value = next;
+  }
+
+  function ensureInput(dd, attr, field, multiline) {
+    var el = dd.querySelector('[' + attr + ']');
+    if (!el) {
+      el = document.createElement(multiline ? 'textarea' : 'input');
+      el.setAttribute(attr, '1');
+      el.className = 'print-edit-input' + (multiline ? ' print-edit-area' : '');
+      if (!multiline) el.type = 'text';
+      else el.rows = 2;
+      dd.innerHTML = '';
+      dd.appendChild(el);
+      bindEdit(el, field);
+    }
+    setEditValue(el, last[field] || '');
+    return el;
+  }
+
+  function bindYearField(dl) {
+    if (!dl) return;
+    var yearRow = fieldOf(dl, 'Year');
+    if (!yearRow) {
+      yearRow = document.createElement('div');
+      yearRow.setAttribute('data-print-year-row', '1');
+      yearRow.innerHTML = '<dt class="text-gray-500">Year</dt><dd></dd>';
+      var dateRow = fieldOf(dl, 'Date');
+      if (dateRow && dateRow.nextSibling) dl.insertBefore(yearRow, dateRow.nextSibling);
+      else if (dateRow) dl.appendChild(yearRow);
+      else dl.appendChild(yearRow);
+    }
+    var yearDd = yearRow.querySelector('dd');
+    if (!yearDd) return;
+    var yearInp = yearDd.querySelector('input, textarea');
+    if (yearInp) {
+      bindEdit(yearInp, 'year');
+      setEditValue(yearInp, last.year || '');
+      return;
+    }
+    ensureInput(yearDd, 'data-print-year', 'year', false);
+  }
+
+  function updatePadFields() {
+    var sheet = document.getElementById('honda-invoice-print');
+    if (!sheet) return;
+    if (!sheet.querySelector('[data-hp-key="fbrLogo"]')) {
+      var logo = document.createElement('span');
+      logo.className = 'hp-value hp-fbr-logo';
+      logo.setAttribute('data-hp-key', 'fbrLogo');
+      logo.innerHTML = '<img src="/static/spa/fbr-pos-logo.png" alt="FBR POS">';
+      sheet.insertBefore(logo, sheet.firstChild);
+      window.dispatchEvent(new CustomEvent('honda-sheet-ready'));
+    }
+    var nameEl = sheet.querySelector('[data-hp-key="name"]');
+    var addrEl = sheet.querySelector('[data-hp-key="addr"]');
+    var dateEl = sheet.querySelector('[data-hp-key="date"]');
+    if (nameEl) nameEl.textContent = buyerLine() === '—' ? '' : buyerLine();
+    if (addrEl) addrEl.textContent = clean(last.address);
+    if (dateEl) dateEl.textContent = clean(last.date) || fmtDate(last.datetime);
+    var yearEl = sheet.querySelector('[data-hp-key="model"]');
+    if (yearEl) yearEl.textContent = clean(last.year);
+    var amts = invoiceAmounts();
+    var amountMap = {
+      excl: money(amts.sale),
+      st: money(amts.tax),
+      nev: money(amts.nev),
+      incl: money(amts.incl),
+      totIncl: money(amts.incl),
+    };
+    Object.keys(amountMap).forEach(function (key) {
+      var node = sheet.querySelector('[data-hp-key="' + key + '"]');
+      if (node) node.textContent = amountMap[key];
+    });
+    var al = document.getElementById('honda-authority-print');
+    if (al) {
+      ['sno', 'modelTop', 'dealerBot', 'modelBot', 'ccTop', 'ccBot'].forEach(function (key) {
+        var drop = al.querySelector('[data-hp-key="' + key + '"]');
+        if (drop) drop.remove();
+      });
+      var map = {
+        dateTop: clean(last.date) || fmtDate(last.datetime),
+        dateBot: clean(last.date) || fmtDate(last.datetime),
+        yearTop: last.year,
+        yearBot: last.year,
+        nameTop: buyerLine() === '—' ? '' : buyerLine(),
+        nameBot: buyerLine() === '—' ? '' : buyerLine(),
+        addrTop: last.address,
+        addrBot: last.address,
+      };
+      Object.keys(map).forEach(function (key) {
+        var node = al.querySelector('[data-hp-key="' + key + '"]');
+        if (node) node.textContent = clean(map[key]);
+      });
+      applyAuthorityYear();
+    }
+  }
+
   function paint() {
     if (painting || !isPrintPage()) return;
     var dl = resultDl();
@@ -99,60 +257,410 @@
     painting = true;
     try {
       var vueExtras = !!document.querySelector('[data-print-extra="vue"]');
-      var dts = dl.querySelectorAll('dt');
-      for (var i = 0; i < dts.length; i += 1) {
-        if ((dts[i].textContent || '').trim() === 'Buyer') {
-          var buyerDd = dts[i].parentNode && dts[i].parentNode.querySelector('dd');
-          if (buyerDd && !vueExtras) buyerDd.textContent = buyerLine();
-          break;
-        }
-      }
       paintColor(dl);
-      if (!vueExtras && !dl.querySelector('[data-print-extra="1"]')) {
-        if (!document.getElementById('print-document-extra-style')) {
-          var style = document.createElement('style');
-          style.id = 'print-document-extra-style';
-          style.textContent = '@media print{[data-print-relation]{border:0!important;background:transparent!important;padding:0!important;appearance:none;-webkit-appearance:none}}';
-          document.head.appendChild(style);
+      if (!vueExtras) {
+        var nameRow = fieldOf(dl, 'Name') || fieldOf(dl, 'Buyer');
+        if (nameRow) {
+          var nameDt = nameRow.querySelector('dt');
+          if (nameDt) nameDt.textContent = 'Name';
+          var nameDd = nameRow.querySelector('dd');
+          if (nameDd) ensureInput(nameDd, 'data-print-name', 'buyer', false);
         }
-        var fatherWrap = document.createElement('div');
-        fatherWrap.setAttribute('data-print-extra', '1');
-        fatherWrap.innerHTML = [
-          '<dt class="text-gray-500">Father / Husband</dt>',
-          '<dd class="font-semibold flex flex-wrap items-center gap-2">',
-          '<select data-print-relation class="border rounded-md px-2 py-1 text-sm font-semibold">',
-          '<option value="S/O">S/O</option><option value="D/O">D/O</option><option value="W/O">W/O</option>',
-          '</select>',
-          '<span data-print-father></span>',
-          '</dd>',
-        ].join('');
-        var addrWrap = document.createElement('div');
-        addrWrap.setAttribute('data-print-extra', '1');
-        addrWrap.className = 'md:col-span-2';
-        addrWrap.innerHTML = '<dt class="text-gray-500">Address</dt><dd class="font-semibold" data-print-address></dd>';
-        var insertBeforeEl = dl.children[2] || null;
-        dl.insertBefore(fatherWrap, insertBeforeEl);
-        dl.insertBefore(addrWrap, insertBeforeEl);
-        var select = fatherWrap.querySelector('[data-print-relation]');
-        if (select) {
-          select.value = relation;
-          select.addEventListener('change', function () {
-            relation = select.value || 'S/O';
-            painting = false;
-            paint();
-          });
+        if (!dl.querySelector('[data-print-extra="1"]')) {
+          var fatherWrap = document.createElement('div');
+          fatherWrap.setAttribute('data-print-extra', '1');
+          fatherWrap.innerHTML = [
+            '<dt class="text-gray-500">Father / Husband</dt>',
+            '<dd class="font-semibold flex flex-wrap items-center gap-2">',
+            '<select data-print-relation class="print-edit-input print-edit-select">',
+            '<option value="S/O">S/O</option><option value="D/O">D/O</option><option value="W/O">W/O</option>',
+            '</select>',
+            '<input type="text" data-print-father class="print-edit-input flex-1 min-w-[12rem]" />',
+            '</dd>',
+          ].join('');
+          var addrWrap = document.createElement('div');
+          addrWrap.setAttribute('data-print-extra', '1');
+          addrWrap.className = 'md:col-span-2';
+          addrWrap.innerHTML = '<dt class="text-gray-500">Address</dt><dd><textarea rows="2" data-print-address data-address-shortcode="1" class="print-edit-input print-edit-area uppercase" placeholder="Type KT, then press Space or Enter"></textarea></dd>';
+          var insertBeforeEl = dl.children[2] || null;
+          dl.insertBefore(fatherWrap, insertBeforeEl);
+          dl.insertBefore(addrWrap, insertBeforeEl);
+          bindEdit(fatherWrap.querySelector('[data-print-relation]'), 'relation');
+          bindEdit(fatherWrap.querySelector('[data-print-father]'), 'father');
+          bindEdit(addrWrap.querySelector('[data-print-address]'), 'address');
         }
+        var dateRow = fieldOf(dl, 'Date');
+        if (dateRow) {
+          var dateDd = dateRow.querySelector('dd');
+          if (dateDd) ensureInput(dateDd, 'data-print-date', 'date', false);
+        }
+        var fatherEl = dl.querySelector('[data-print-father]');
+        var addrEl = dl.querySelector('[data-print-address]');
+        var relEl = dl.querySelector('[data-print-relation]');
+        setEditValue(fatherEl, last.father || '');
+        setEditValue(addrEl, last.address || '');
+        if (relEl && document.activeElement !== relEl) relEl.value = relation;
       }
-      var fatherEl = dl.querySelector('[data-print-father]');
-      var addrEl = dl.querySelector('[data-print-address]');
-      var relEl = dl.querySelector('[data-print-relation]');
-      if (fatherEl) fatherEl.textContent = clean(last.father) || '—';
-      if (addrEl) addrEl.textContent = clean(last.address) || '—';
-      if (relEl && relEl.value !== relation) relEl.value = relation;
+      bindYearField(dl);
+      loadShortcodes();
+      paintQr(dl);
+      ensureAuthorityButton();
+      ensureAuthorityYearToggle();
+      updatePadFields();
     } finally {
       painting = false;
     }
   }
+
+  function paintQr(dl) {
+    if (!dl) return;
+    var card = dl.parentNode;
+    if (!card) return;
+    if (card.querySelector('[data-print-qr="vue"]')) return;
+    var box = card.querySelector('[data-print-qr="1"]');
+    if (!box) {
+      box = document.createElement('div');
+      box.setAttribute('data-print-qr', '1');
+      box.className = 'mb-6 flex flex-wrap items-start gap-6';
+      box.innerHTML = [
+        '<div class="text-center">',
+        '<p class="text-gray-500 text-sm font-semibold mb-2">FBR Generated ID QR Code</p>',
+        '<img data-print-qr-img alt="FBR invoice QR code" class="object-contain border rounded-lg p-1 bg-white mx-auto" style="width:1in;height:1in" />',
+        '<p class="font-semibold font-mono text-sm mt-2 max-w-[12rem] break-all mx-auto" data-print-fbr></p>',
+        '</div>',
+      ].join('');
+      card.insertBefore(box, dl);
+    }
+    var img = box.querySelector('[data-print-qr-img]');
+    var fbrEl = box.querySelector('[data-print-fbr]');
+    if (img) {
+      if (last.qr) {
+        img.src = 'data:image/png;base64,' + last.qr;
+        img.style.display = '';
+      } else {
+        img.removeAttribute('src');
+        img.style.display = 'none';
+      }
+    }
+    if (fbrEl) fbrEl.textContent = clean(last.fbr) || '—';
+    var dts = dl.querySelectorAll('dt');
+    var fbrRow = null;
+    for (var i = 0; i < dts.length; i += 1) {
+      if ((dts[i].textContent || '').trim() === 'FBR Invoice Number') {
+        fbrRow = dts[i].parentNode;
+        break;
+      }
+    }
+    if (!fbrRow) {
+      fbrRow = document.createElement('div');
+      fbrRow.setAttribute('data-print-fbr-row', '1');
+      fbrRow.innerHTML = '<dt class="text-gray-500">FBR Invoice Number</dt><dd class="font-semibold font-mono break-all" data-print-fbr-dl></dd>';
+      var after = null;
+      for (var j = 0; j < dts.length; j += 1) {
+        if ((dts[j].textContent || '').trim() === 'Model') after = dts[j].parentNode;
+      }
+      if (after && after.nextSibling) dl.insertBefore(fbrRow, after.nextSibling);
+      else if (after) dl.appendChild(fbrRow);
+      else dl.appendChild(fbrRow);
+    }
+    var fbrDl = fbrRow.querySelector('[data-print-fbr-dl]');
+    if (fbrDl) fbrDl.textContent = clean(last.fbr) || '—';
+  }
+
+  function esc(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, function (ch) {
+      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch];
+    });
+  }
+
+  function money(n) {
+    var v = Number(n);
+    if (!isFinite(v)) return '';
+    return v.toLocaleString('en-PK', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function fmtDate(raw) {
+    if (!raw) return '';
+    var dt = new Date(raw);
+    if (isNaN(dt.getTime())) {
+      var match = String(raw).match(/^(\d{4})-(\d{2})-(\d{2})/);
+      if (match) return match[3] + '-' + match[2] + '-' + match[1];
+      return String(raw);
+    }
+    var dd = String(dt.getDate()).padStart(2, '0');
+    var mm = String(dt.getMonth() + 1).padStart(2, '0');
+    return dd + '-' + mm + '-' + dt.getFullYear();
+  }
+
+  function modelColor() {
+    var model = motorcycleShort(last.model, last.color);
+    var col = clean(last.color);
+    if (model && col && model.toUpperCase().indexOf(col.toUpperCase()) === -1) return (model + ' ' + col).trim();
+    return model || col;
+  }
+
+  var showYear = false;
+
+  function setAuthorityShowYear(on) {
+    showYear = !!on;
+    applyAuthorityYear();
+  }
+
+  function applyAuthorityYear() {
+    var al = document.getElementById('honda-authority-print');
+    if (!al) return;
+    var on = !!showYear;
+    ['yearTop', 'yearBot'].forEach(function (key) {
+      var node = al.querySelector('[data-hp-key="' + key + '"]');
+      if (!node) return;
+      if (on) node.classList.remove('hp-off');
+      else node.classList.add('hp-off');
+    });
+    var box = document.querySelector('[data-authority-show-year]');
+    if (box && document.activeElement !== box) box.checked = on;
+  }
+
+  function bindAuthorityYearToggle(box) {
+    if (!box || box.__bound) return;
+    box.__bound = true;
+    box.checked = !!showYear;
+    box.addEventListener('change', function () {
+      setAuthorityShowYear(box.checked);
+      window.dispatchEvent(new CustomEvent('honda-authority-ready'));
+    });
+  }
+
+  function ensureAuthorityYearToggle() {
+    var wrap = document.getElementById('honda-authority-preview-wrap');
+    if (!wrap) return;
+    var box = wrap.querySelector('[data-authority-show-year]');
+    if (!box) {
+      var hint = wrap.querySelector('.honda-print-hint');
+      var label = document.createElement('label');
+      label.className = 'honda-print-hint honda-authority-opt print:hidden';
+      label.innerHTML = '<input type="checkbox" data-authority-show-year> Show year';
+      if (hint && hint.nextSibling) hint.parentNode.insertBefore(label, hint.nextSibling);
+      else if (hint) hint.parentNode.appendChild(label);
+      else wrap.insertBefore(label, wrap.firstChild);
+      box = label.querySelector('input');
+    }
+    bindAuthorityYearToggle(box);
+  }
+
+  function motorcycleShort(model, color) {
+    var text = String(model || '').trim();
+    text = text.replace(/^honda\s+motorcycle\s*:?\s*/i, '');
+    var col = String(color || '').trim();
+    if (col) {
+      var escaped = col.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      text = text.replace(new RegExp('\\s+' + escaped + '\\s*$', 'i'), '');
+    }
+    return text.trim();
+  }
+
+  function nevLevy(sale) {
+    var v = Number(sale);
+    if (!isFinite(v)) return 0;
+    return Math.round(v * 0.01 * 100) / 100;
+  }
+
+  function invoiceAmounts() {
+    var sale = Number(last.sale_value || 0);
+    var tax = Number(last.tax || 0);
+    var nev;
+    if (last.further_tax !== '' && last.further_tax != null && isFinite(Number(last.further_tax))) {
+      nev = Number(last.further_tax);
+    } else {
+      nev = nevLevy(sale);
+    }
+    var incl;
+    if (last.total !== '' && last.total != null && isFinite(Number(last.total)) && Number(last.total) > 0) {
+      incl = Number(last.total);
+    } else {
+      incl = sale + tax + nev;
+    }
+    return { sale: sale, tax: tax, nev: nev, incl: incl };
+  }
+
+  function buildHondaSheet() {
+    if (!isPrintPage() || !last.invoice_number) return;
+    if (document.querySelector('[data-honda-print="vue"]')) return;
+    var wrap = document.getElementById('honda-print-preview-wrap');
+    if (!wrap) {
+      wrap = document.createElement('div');
+      wrap.id = 'honda-print-preview-wrap';
+      wrap.className = 'honda-print-preview-wrap';
+      wrap.innerHTML = '<p class="honda-print-hint">Edit name, father, address, or date above if needed. Click a pad value to change size, color, and font. Drag it onto the matching line. Then print (A4, 100%, no margins).</p><div id="honda-invoice-print"></div>';
+      var card = document.querySelector('.print\\:shadow-none');
+      if (card && card.parentNode) card.parentNode.appendChild(wrap);
+      else document.body.appendChild(wrap);
+    }
+    wrap.style.display = '';
+    var amts = invoiceAmounts();
+    var sale = amts.sale;
+    var tax = amts.tax;
+    var nev = amts.nev;
+    var incl = amts.incl;
+    var sheet = document.getElementById('honda-invoice-print');
+    if (!sheet) return;
+    sheet.innerHTML = [
+      '<span class="hp-value hp-fbr-logo" data-hp-key="fbrLogo"><img src="/static/spa/fbr-pos-logo.png" alt="FBR POS"></span>',
+      '<span class="hp-value hp-qr" data-hp-key="qr">' + (last.qr ? '<img src="data:image/png;base64,' + last.qr + '" alt="">' : '') + '</span>',
+      '<span class="hp-value hp-fbr hp-wrap" data-hp-key="fbr">' + esc(clean(last.fbr)) + '</span>',
+      '<span class="hp-value hp-date" data-hp-key="date">' + esc(clean(last.date) || fmtDate(last.datetime)) + '</span>',
+      '<span class="hp-value hp-no" data-hp-key="no">' + esc(last.invoice_number) + '</span>',
+      '<span class="hp-value hp-name" data-hp-key="name">' + esc(buyerLine()) + '</span>',
+      '<span class="hp-value hp-addr hp-wrap" data-hp-key="addr">' + esc(clean(last.address)) + '</span>',
+      '<span class="hp-value hp-moto" data-hp-key="moto">' + esc(motorcycleShort(last.model, last.color)) + '</span>',
+      '<span class="hp-value hp-engine" data-hp-key="engine">' + esc(clean(last.engine)) + '</span>',
+      '<span class="hp-value hp-chassis" data-hp-key="chassis">' + esc(clean(last.chassis)) + '</span>',
+      '<span class="hp-value hp-model" data-hp-key="model">' + esc(clean(last.year)) + '</span>',
+      '<span class="hp-value hp-color" data-hp-key="color">' + esc(clean(last.color)) + '</span>',
+      '<span class="hp-value hp-reg" data-hp-key="reg"></span>',
+      '<span class="hp-value hp-excl" data-hp-key="excl">' + esc(money(sale)) + '</span>',
+      '<span class="hp-value hp-st" data-hp-key="st">' + esc(money(tax)) + '</span>',
+      '<span class="hp-value hp-nev" data-hp-key="nev">' + esc(money(nev)) + '</span>',
+      '<span class="hp-value hp-incl" data-hp-key="incl">' + esc(money(incl)) + '</span>',
+      '<span class="hp-value hp-tot-incl" data-hp-key="totIncl">' + esc(money(incl)) + '</span>',
+    ].join('');
+    window.dispatchEvent(new CustomEvent('honda-sheet-ready'));
+  }
+
+  function ensureAuthorityButton() {
+    if (document.querySelector('[data-print-authority-btn]')) return;
+    var buttons = document.querySelectorAll('button');
+    var hondaBtn = null;
+    for (var i = 0; i < buttons.length; i += 1) {
+      if (/Print Honda pad|Print\s*$/i.test((buttons[i].textContent || '').trim())) {
+        hondaBtn = buttons[i];
+        break;
+      }
+    }
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.setAttribute('data-print-authority-btn', '1');
+    btn.className = 'px-4 py-2 border rounded-lg';
+    btn.innerHTML = '<i class="fas fa-print mr-2"></i>Print Authority letter';
+    btn.addEventListener('click', function () {
+      document.body.setAttribute('data-print-sheet', 'authority');
+      window.print();
+    });
+    if (hondaBtn && hondaBtn.parentNode) {
+      hondaBtn.addEventListener('click', function () {
+        document.body.setAttribute('data-print-sheet', 'invoice');
+      }, true);
+      hondaBtn.parentNode.appendChild(btn);
+    }
+  }
+
+  function buildAuthoritySheet() {
+    if (!isPrintPage() || !last.invoice_number) return;
+    if (document.querySelector('[data-honda-authority="vue"]')) return;
+    var wrap = document.getElementById('honda-authority-preview-wrap');
+    if (!wrap) {
+      wrap = document.createElement('div');
+      wrap.id = 'honda-authority-preview-wrap';
+      wrap.className = 'honda-print-preview-wrap';
+      wrap.innerHTML = '<p class="honda-print-hint">Authority letter pad. Drag values onto date and customer lines. Year is optional. Click a value for size, color, and font. Then print (A4, 100%, no margins).</p><label class="honda-print-hint honda-authority-opt print:hidden"><input type="checkbox" data-authority-show-year> Show year</label><div id="honda-authority-print"></div>';
+      var invoiceWrap = document.getElementById('honda-print-preview-wrap');
+      if (invoiceWrap && invoiceWrap.parentNode) invoiceWrap.parentNode.appendChild(wrap);
+      else document.body.appendChild(wrap);
+    }
+    wrap.style.display = '';
+    var sheet = document.getElementById('honda-authority-print');
+    if (!sheet) return;
+    var name = buyerLine() === '—' ? '' : buyerLine();
+    var date = clean(last.date) || fmtDate(last.datetime);
+    sheet.innerHTML = [
+      '<span class="hp-value" data-hp-key="dateTop">' + esc(date) + '</span>',
+      '<span class="hp-value hp-off" data-hp-key="yearTop">' + esc(clean(last.year)) + '</span>',
+      '<span class="hp-value" data-hp-key="nameTop">' + esc(name) + '</span>',
+      '<span class="hp-value hp-wrap" data-hp-key="addrTop">' + esc(clean(last.address)) + '</span>',
+      '<span class="hp-value" data-hp-key="dateBot">' + esc(date) + '</span>',
+      '<span class="hp-value hp-off" data-hp-key="yearBot">' + esc(clean(last.year)) + '</span>',
+      '<span class="hp-value" data-hp-key="nameBot">' + esc(name) + '</span>',
+      '<span class="hp-value hp-wrap" data-hp-key="addrBot">' + esc(clean(last.address)) + '</span>',
+    ].join('');
+    bindAuthorityYearToggle(wrap.querySelector('[data-authority-show-year]'));
+    applyAuthorityYear();
+    ensureAuthorityButton();
+    window.dispatchEvent(new CustomEvent('honda-authority-ready'));
+  }
+
+  var shortcodes = { KT: 'TEHSIL KAMALIA DISTRICT TOBA TEK SINGH' };
+  var shortcodesLoaded = false;
+
+  function loadShortcodes() {
+    if (shortcodesLoaded) return;
+    shortcodesLoaded = true;
+    fetch('/api/v1/admin/address-shortcodes/', { credentials: 'same-origin' })
+      .then(function (res) { return res.ok ? res.json() : null; })
+      .then(function (data) {
+        var next = { KT: 'TEHSIL KAMALIA DISTRICT TOBA TEK SINGH' };
+        var map = data && data.shortcodes ? data.shortcodes : {};
+        Object.keys(map).forEach(function (code) {
+          var key = String(code || '').trim().toUpperCase();
+          var value = String(map[code] || '').trim().toUpperCase();
+          if (key && value) next[key] = value;
+        });
+        shortcodes = next;
+      })
+      .catch(function () { /* keep built-in KT */ });
+  }
+
+  function expandAddressShortcode(value, key) {
+    var text = String(value || '').trim();
+    if (!text) return null;
+    var words = text.split(/\s+/);
+    var lastRaw = words[words.length - 1].toUpperCase();
+    var lastWord = lastRaw.replace(/,+$/, '');
+    var expansion = shortcodes[lastWord];
+    if (!expansion) return null;
+    var prefix = words.slice(0, -1).join(' ');
+    var next = prefix ? (prefix + ' ' + expansion) : expansion;
+    if (lastRaw.slice(-1) === ',') next += ',';
+    if (key === ' ') next += ' ';
+    if (key === ',') {
+      if (next.slice(-1) !== ',') next += ',';
+      next += ' ';
+    }
+    return next.toUpperCase();
+  }
+
+  function isAddressField(el) {
+    if (!el || !el.tagName) return false;
+    if (!/^(INPUT|TEXTAREA)$/i.test(el.tagName)) return false;
+    if (el.getAttribute('data-print-address') || el.getAttribute('data-address-shortcode')) return true;
+    var aria = (el.getAttribute('aria-label') || '').toLowerCase();
+    if (aria === 'address') return true;
+    var wrap = el.closest('div');
+    if (!wrap) return false;
+    var dt = wrap.querySelector('dt');
+    return !!(dt && (dt.textContent || '').trim() === 'Address');
+  }
+
+  document.addEventListener('keydown', function (event) {
+    if (!isPrintPage()) return;
+    if (event.isComposing) return;
+    var el = event.target;
+    if (!isAddressField(el)) return;
+    var trigger = null;
+    if (event.key === ' ' || event.code === 'Space') trigger = ' ';
+    else if (event.key === ',') trigger = ',';
+    else if (event.key === 'Enter' && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey) trigger = 'Enter';
+    if (!trigger) return;
+    var next = expandAddressShortcode(el.value, trigger);
+    if (!next) return;
+    event.preventDefault();
+    event.stopPropagation();
+    el.value = next;
+    last.address = next;
+    try { el.setSelectionRange(next.length, next.length); } catch (e) { /* ignore */ }
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    updatePadFields();
+  }, true);
+
+  loadShortcodes();
 
   if (!XMLHttpRequest.prototype.open.__printDocPatched) {
     var xhrOpen = XMLHttpRequest.prototype.open;

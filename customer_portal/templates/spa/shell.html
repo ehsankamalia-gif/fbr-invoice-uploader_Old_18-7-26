@@ -9,6 +9,7 @@
     {% load static %}
     <link rel="stylesheet" href="{% static 'spa/app.css' %}?v={{ spa_build_version }}">
     <link rel="stylesheet" href="{% static 'spa/sidebar-theme.css' %}?v={{ spa_build_version }}">
+    <link rel="stylesheet" href="{% static 'spa/honda-invoice-print.css' %}?v={{ spa_build_version }}">
     <style>
       /* Keep the chassis suggestion list from being clipped by the product card. */
       .product-payment-section,
@@ -33,6 +34,7 @@
     <script src="{% static 'spa/invoice-receipt-float.js' %}?v={{ spa_build_version }}"></script>
     <script src="{% static 'spa/invoice-confirm.js' %}?v={{ spa_build_version }}"></script>
     <script src="{% static 'spa/print-document-extra.js' %}?v={{ spa_build_version }}"></script>
+    <script src="{% static 'spa/honda-invoice-drag.js' %}?v={{ spa_build_version }}"></script>
     <script src="{% static 'spa/invoice-entry-helpers.js' %}?v={{ spa_build_version }}"></script>
     <script src="{% static 'spa/invoice-validation-tune.js' %}?v={{ spa_build_version }}"></script>
     <script src="{% static 'spa/manage-customers-serial.js' %}?v={{ spa_build_version }}"></script>

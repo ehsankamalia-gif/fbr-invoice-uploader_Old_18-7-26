@@ -6,8 +6,11 @@ from __future__ import annotations
 import csv
 import datetime as dt
 import io
+import json
 import re
+from pathlib import Path
 
+from django.conf import settings
 from django.db import transaction
 from django.db.models import Count, Q, Sum
 from django.http import HttpResponse
@@ -33,6 +36,7 @@ from .models import (
     QuotationCounter,
     QuotationItem,
 )
+from . import invoice_service
 from .organization_service import print_organization
 from .serializers import PriceSerializer
 
@@ -796,11 +800,18 @@ def _fbr_uploaded_invoice_filter():
 @api_view(['GET'])
 @permission_classes([HasPortalPermission('view_print_document')])
 def print_document_chassis_view(request):
-    """Chassis whose invoice was created and uploaded to the FBR portal."""
+    """Sold chassis whose invoice was uploaded to the FBR portal.
+
+    In-stock frames are excluded even if an old FBR invoice still exists.
+    """
     query = (request.GET.get('q') or '').strip()
     items = (
         InvoiceItem.objects
-        .filter(_fbr_uploaded_invoice_filter(), motorcycle__isnull=False)
+        .filter(
+            _fbr_uploaded_invoice_filter(),
+            motorcycle__isnull=False,
+            motorcycle__status=Motorcycle.SOLD,
+        )
         .exclude(motorcycle__chassis_number__isnull=True)
         .exclude(motorcycle__chassis_number='')
     )
@@ -812,9 +823,54 @@ def print_document_chassis_view(request):
         text = (value or '').strip().upper()
         if not text or text in seen:
             continue
+        if not invoice_service.looks_like_stock_chassis(text):
+            continue
         seen.add(text)
         chassis.append(text)
     return Response({'chassis': chassis})
+
+
+def _print_model_rates(item, bike):
+    """Exclusive, sales tax, NEV (levy), and inclusive from the model's price list."""
+    price = None
+    if bike:
+        price = invoice_service.get_price_for_motorcycle(bike)
+    if not price:
+        model_id = getattr(bike, 'product_model_id', None) if bike else None
+        if not model_id:
+            code = (item.item_code or '').strip()
+            name = (item.item_name or '').strip()
+            product = None
+            if code:
+                product = ProductModel.objects.filter(item_code__iexact=code).first()
+            if not product and name:
+                product = ProductModel.objects.filter(model_name__iexact=name).first()
+            if not product and name:
+                needle = name.upper()
+                for pm in ProductModel.objects.all():
+                    mname = (pm.model_name or '').strip().upper()
+                    if mname and mname in needle:
+                        product = pm
+                        break
+            if product:
+                model_id = product.id
+        if model_id:
+            color = (bike.color if bike else '') or ''
+            price = invoice_service.get_price_for_model_color(model_id, color)
+    if price:
+        sale = float(price.base_price or 0)
+        tax = float(price.tax_amount or 0)
+        levy = float(price.levy_amount or 0)
+        total = float(price.total_price or 0) or round(sale + tax + levy, 2)
+        return sale, tax, levy, total
+    inv = item.invoice
+    sale = float(item.sale_value or 0) or float(inv.total_sale_value or 0)
+    tax = float(item.tax_charged or 0) or float(inv.total_tax_charged or 0)
+    levy = float(item.further_tax or 0) or float(inv.total_further_tax or 0)
+    total = float(item.total_amount or 0) or float(inv.total_amount or 0)
+    if not total:
+        total = round(sale + tax + levy, 2)
+    return sale, tax, levy, total
 
 
 @api_view(['GET'])
@@ -824,18 +880,34 @@ def print_document_lookup_view(request):
     if not chassis:
         return Response({'detail': 'chassis query param is required.'}, status=400)
     item = (
-        InvoiceItem.objects.select_related('invoice', 'invoice__customer', 'motorcycle')
-        .filter(motorcycle__chassis_number__iexact=chassis)
+        InvoiceItem.objects.select_related(
+            'invoice', 'invoice__customer', 'motorcycle', 'motorcycle__product_model',
+        )
+        .filter(
+            _fbr_uploaded_invoice_filter(),
+            motorcycle__chassis_number__iexact=chassis,
+            motorcycle__status=Motorcycle.SOLD,
+        )
         .order_by('-invoice__datetime')
         .first()
     )
     if not item or not item.invoice:
-        return Response({'detail': 'No invoice found for that chassis.'}, status=404)
+        return Response({'detail': 'No sold FBR invoice found for that chassis.'}, status=404)
     inv = item.invoice
     bike = item.motorcycle
+    sale_value, tax_charged, further_tax, total = _print_model_rates(item, bike)
+    fbr_no = (inv.fbr_invoice_number or '').strip()
+    qr_b64 = ''
+    if fbr_no:
+        try:
+            qr_b64 = invoice_service.generate_qr_code_base64(fbr_no)
+        except Exception:
+            qr_b64 = ''
     return Response({
         'invoice_number': inv.invoice_number,
-        'fbr_invoice_number': inv.fbr_invoice_number or '',
+        'serial_number': str(inv.id or ''),
+        'fbr_invoice_number': fbr_no,
+        'qr_code_base64': qr_b64,
         'sync_status': inv.sync_status,
         'datetime': inv.datetime,
         'buyer': inv.customer.name if inv.customer else '',
@@ -845,9 +917,99 @@ def print_document_lookup_view(request):
         'chassis': bike.chassis_number if bike else chassis,
         'engine': bike.engine_number if bike else '',
         'color': (bike.color if bike else '') or '',
+        'year': (bike.year if bike else '') or '',
         'model': item.item_name or '',
-        'total': inv.total_amount,
-        'sale_value': inv.total_sale_value,
-        'tax_charged': inv.total_tax_charged,
+        'total': total,
+        'sale_value': sale_value,
+        'tax_charged': tax_charged,
+        'further_tax': further_tax,
         'organization': _print_organization(),
     })
+
+
+def _honda_layout_path(filename='honda_invoice_positions.json'):
+    folder = Path(settings.BASE_DIR) / 'data'
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder / filename
+
+
+_HONDA_FONT_FAMILIES = {
+    'Arial, Helvetica, sans-serif',
+    'Calibri, Arial, sans-serif',
+    'Times New Roman, Times, serif',
+    'Georgia, serif',
+    'Verdana, Geneva, sans-serif',
+    'Consolas, "Courier New", monospace',
+    '"Courier New", Courier, monospace',
+}
+_HONDA_COLOR = re.compile(r'^#[0-9A-Fa-f]{6}$')
+
+
+def _pad_layout_view(request, filename):
+    """Saved drag positions and text style for a Honda print pad."""
+    path = _honda_layout_path(filename)
+    if request.method == 'GET':
+        if not path.exists():
+            return Response({})
+        try:
+            data = json.loads(path.read_text(encoding='utf-8'))
+        except (OSError, json.JSONDecodeError):
+            data = {}
+        return Response(data if isinstance(data, dict) else {})
+    payload = request.data if isinstance(request.data, dict) else {}
+    cleaned = {}
+    for key, value in payload.items():
+        if not isinstance(key, str) or not isinstance(value, dict):
+            continue
+        entry = {}
+        try:
+            if value.get('left') is not None and value.get('top') is not None:
+                entry['left'] = round(float(value.get('left')), 2)
+                entry['top'] = round(float(value.get('top')), 2)
+        except (TypeError, ValueError):
+            pass
+        try:
+            font_size = float(value.get('fontSize'))
+            if 6 <= font_size <= 36:
+                entry['fontSize'] = round(font_size, 1)
+        except (TypeError, ValueError):
+            pass
+        try:
+            size_inch = float(value.get('sizeInch'))
+            if 0.7 <= size_inch <= 1.0:
+                entry['sizeInch'] = round(size_inch, 2)
+        except (TypeError, ValueError):
+            pass
+        color = value.get('color')
+        if isinstance(color, str) and _HONDA_COLOR.match(color.strip()):
+            entry['color'] = color.strip()
+        family = value.get('fontFamily')
+        if isinstance(family, str) and family in _HONDA_FONT_FAMILIES:
+            entry['fontFamily'] = family
+        weight = value.get('fontWeight')
+        if weight in ('bold', '700', 700, 'normal', '400', 400):
+            entry['fontWeight'] = 'bold' if weight in ('bold', '700', 700) else 'normal'
+        style = value.get('fontStyle')
+        if style in ('italic', 'normal'):
+            entry['fontStyle'] = style
+        deco = value.get('textDecoration')
+        if deco in ('underline', 'none'):
+            entry['textDecoration'] = deco
+        if entry:
+            cleaned[key] = entry
+    path.write_text(json.dumps(cleaned, indent=2), encoding='utf-8')
+    return Response(cleaned)
+
+
+@api_view(['GET', 'PUT'])
+@permission_classes([HasPortalPermission('view_print_document')])
+def honda_invoice_layout_view(request):
+    """Saved drag positions and text style for Honda invoice-pad print fields."""
+    return _pad_layout_view(request, 'honda_invoice_positions.json')
+
+
+@api_view(['GET', 'PUT'])
+@permission_classes([HasPortalPermission('view_print_document')])
+def honda_authority_layout_view(request):
+    """Saved drag positions and text style for Honda authority-letter print fields."""
+    return _pad_layout_view(request, 'honda_authority_positions.json')

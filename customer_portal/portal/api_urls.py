@@ -125,6 +125,8 @@ urlpatterns = [
 
     path('admin/sales-reports/', api_parity_views.sales_reports_view, name='api_sales_reports'),
     path('admin/print-document/chassis/', api_parity_views.print_document_chassis_view, name='api_print_document_chassis'),
+    path('admin/print-document/layout/', api_parity_views.honda_invoice_layout_view, name='api_print_document_layout'),
+    path('admin/print-document/authority-layout/', api_parity_views.honda_authority_layout_view, name='api_print_document_authority_layout'),
     path('admin/print-document/', api_parity_views.print_document_lookup_view, name='api_print_document'),
 
     path('admin/credit-sales/buyers/', api_credit_sale_views.credit_sale_buyers_view, name='api_credit_sale_buyers'),

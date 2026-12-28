@@ -1,0 +1,367 @@
+/* Honda pre-printed invoice pad (A4). On screen: filled preview. On print: values only. */
+.honda-print-preview-wrap {
+  margin-top: 1.5rem;
+  overflow: auto;
+  background: #e8e8e8;
+  border-radius: 12px;
+  padding: 16px;
+}
+.honda-print-preview-wrap p.honda-print-hint {
+  margin: 0 0 12px;
+  font-size: 13px;
+  color: #475569;
+}
+.print-edit-input,
+.print-edit-area,
+.print-edit-select {
+  width: 100%;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #0f172a;
+  background: #fff;
+}
+.print-edit-select {
+  width: auto;
+  min-width: 5.5rem;
+}
+.print-edit-area {
+  min-height: 2.6rem;
+  resize: vertical;
+  line-height: 1.35;
+}
+@media print {
+  .print-edit-input,
+  .print-edit-area,
+  .print-edit-select {
+    border: 0 !important;
+    background: transparent !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    resize: none !important;
+    appearance: none;
+    -webkit-appearance: none;
+  }
+}
+.honda-style-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06);
+}
+.honda-style-bar.is-idle .honda-style-controls {
+  opacity: 0.45;
+}
+.honda-style-bar.is-qr [data-hp-font-family],
+.honda-style-bar.is-qr [data-hp-toggle],
+.honda-style-bar.is-qr .honda-style-color {
+  display: none;
+}
+.honda-style-bar [data-hp-size-unit] {
+  font-size: 12px;
+  font-weight: 700;
+  color: #475569;
+}
+.honda-style-target {
+  min-width: 9rem;
+  font-size: 13px;
+  font-weight: 700;
+  color: #0f172a;
+}
+.honda-style-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.honda-style-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.honda-style-bar button,
+.honda-style-bar select,
+.honda-style-bar input[type="number"] {
+  height: 32px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #fff;
+  color: #0f172a;
+  font-size: 13px;
+  padding: 0 8px;
+}
+.honda-style-bar button {
+  min-width: 32px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.honda-style-bar button.is-on {
+  background: #dbeafe;
+  border-color: #2563eb;
+  color: #1d4ed8;
+}
+.honda-style-bar input[type="number"] {
+  width: 4rem;
+  text-align: center;
+}
+.honda-style-bar select {
+  min-width: 9.5rem;
+}
+.honda-style-color {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #334155;
+}
+.honda-style-color input[type="color"] {
+  width: 36px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #fff;
+  cursor: pointer;
+}
+#honda-invoice-print,
+#honda-authority-print {
+  position: relative;
+  width: 210mm;
+  height: 297mm;
+  margin: 0 auto;
+  background: #fff;
+  color: #111;
+  font-family: Arial, Helvetica, sans-serif;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  overflow: hidden;
+}
+#honda-invoice-print .hp-value,
+#honda-authority-print .hp-value {
+  position: absolute;
+  font-size: 11pt;
+  font-weight: 700;
+  white-space: nowrap;
+  line-height: 1.1;
+  color: #111;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+#honda-invoice-print .hp-value.hp-selected,
+#honda-authority-print .hp-value.hp-selected {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+  z-index: 20;
+}
+#honda-invoice-print .hp-value.hp-dragging,
+#honda-authority-print .hp-value.hp-dragging {
+  cursor: grabbing;
+  z-index: 30;
+  outline: 1px dashed #2563eb;
+  outline-offset: 2px;
+}
+#honda-invoice-print .hp-value.hp-wrap,
+#honda-authority-print .hp-value.hp-wrap {
+  white-space: normal;
+  max-width: 165mm;
+  line-height: 1.25;
+}
+#honda-invoice-print .hp-chrome,
+#honda-authority-print .hp-chrome {
+  position: absolute;
+  pointer-events: none;
+}
+
+/* Screen replica of the pad (hidden when printing onto stationery). */
+#honda-invoice-print .hp-chrome.hp-date-lbl { left: 12mm; top: 38mm; font-size: 11pt; }
+#honda-invoice-print .hp-chrome.hp-no-lbl { left: 12mm; top: 48mm; font-size: 11pt; }
+#honda-invoice-print .hp-chrome.hp-name-lbl { left: 12mm; top: 58mm; font-size: 11pt; }
+#honda-invoice-print .hp-chrome.hp-addr-lbl { left: 12mm; top: 70mm; font-size: 11pt; }
+
+/* Values — aligned to the blank lines on the Honda pad. */
+#honda-invoice-print .hp-fbr-logo {
+  left: 8mm;
+  top: 8mm;
+  width: 22mm;
+  font-size: 0;
+  line-height: 0;
+  white-space: normal;
+}
+#honda-invoice-print .hp-fbr-logo img {
+  display: block;
+  width: 100%;
+  height: auto;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+#honda-invoice-print .hp-qr {
+  left: 145mm;
+  top: 18mm;
+  width: 1in;
+  height: 1in;
+  font-size: 0;
+  line-height: 0;
+  white-space: normal;
+}
+#honda-invoice-print .hp-qr img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+#honda-invoice-print .hp-fbr {
+  left: 145mm;
+  top: 58mm;
+  max-width: 55mm;
+  font-size: 8pt;
+  font-family: Consolas, "Courier New", monospace;
+  white-space: normal;
+  word-break: break-all;
+}
+#honda-invoice-print .hp-date { left: 28mm; top: 38mm; }
+#honda-invoice-print .hp-no { left: 28mm; top: 48mm; }
+#honda-invoice-print .hp-name,
+#honda-invoice-print .hp-addr {
+  left: 0 !important;
+  width: 210mm !important;
+  max-width: 210mm !important;
+  box-sizing: border-box;
+  padding: 0 18mm;
+  text-align: center !important;
+  overflow: visible;
+  text-overflow: clip;
+}
+#honda-invoice-print .hp-name { top: 58mm; white-space: nowrap; }
+#honda-invoice-print .hp-addr { top: 69mm; white-space: normal; }
+
+#honda-invoice-print .hp-moto {
+  left: 58mm;
+  top: 118mm;
+  max-width: 38mm;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#honda-invoice-print .hp-engine { left: 48mm; top: 133mm; }
+#honda-invoice-print .hp-chassis { left: 48mm; top: 148mm; }
+#honda-invoice-print .hp-model { left: 40mm; top: 163mm; }
+#honda-invoice-print .hp-color { left: 40mm; top: 178mm; }
+#honda-invoice-print .hp-reg { left: 68mm; top: 193mm; }
+
+#honda-invoice-print .hp-excl { left: 100mm; top: 118mm; width: 24mm; text-align: right; }
+#honda-invoice-print .hp-st { left: 126mm; top: 118mm; width: 22mm; text-align: right; }
+#honda-invoice-print .hp-nev { left: 150mm; top: 118mm; width: 22mm; text-align: right; }
+#honda-invoice-print .hp-incl { left: 174mm; top: 118mm; width: 28mm; text-align: right; }
+
+#honda-invoice-print .hp-tot-incl { left: 174mm; top: 208mm; width: 28mm; text-align: right; }
+
+/* Authority letter — values on the Atlas Honda registration pad (two copies). */
+#honda-authority-print [data-hp-key="dateTop"] { left: 168mm; top: 28mm; }
+#honda-authority-print [data-hp-key="yearTop"] { left: 165mm; top: 56mm; }
+#honda-authority-print [data-hp-key="nameTop"],
+#honda-authority-print [data-hp-key="addrTop"],
+#honda-authority-print [data-hp-key="nameBot"],
+#honda-authority-print [data-hp-key="addrBot"] {
+  left: 0 !important;
+  width: 210mm !important;
+  max-width: 210mm !important;
+  box-sizing: border-box;
+  padding: 0 18mm;
+  text-align: center !important;
+  overflow: visible;
+  text-overflow: clip;
+}
+#honda-authority-print [data-hp-key="nameTop"] { top: 80mm; white-space: nowrap; }
+#honda-authority-print [data-hp-key="addrTop"] { top: 98mm; white-space: normal; }
+#honda-authority-print [data-hp-key="dateBot"] { left: 165mm; top: 210mm; }
+#honda-authority-print [data-hp-key="yearBot"] { left: 165mm; top: 234mm; }
+#honda-authority-print [data-hp-key="nameBot"] { top: 250mm; white-space: nowrap; }
+#honda-authority-print [data-hp-key="addrBot"] { top: 258mm; white-space: normal; }
+#honda-authority-print .hp-value.hp-off {
+  display: none !important;
+  visibility: hidden !important;
+}
+.honda-authority-opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  cursor: pointer;
+  user-select: none;
+}
+.honda-authority-opt input { margin: 0; }
+
+@media print {
+  @page { size: A4 portrait; margin: 0; }
+  html, body {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+  }
+  body * { visibility: hidden !important; }
+  body:not([data-print-sheet="authority"]) #honda-invoice-print,
+  body:not([data-print-sheet="authority"]) #honda-invoice-print *,
+  body[data-print-sheet="authority"] #honda-authority-print,
+  body[data-print-sheet="authority"] #honda-authority-print * {
+    visibility: visible !important;
+  }
+  #honda-invoice-print,
+  #honda-authority-print {
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 210mm !important;
+    height: 297mm !important;
+    margin: 0 !important;
+    box-shadow: none !important;
+    background: transparent !important;
+    transform: none !important;
+  }
+  body[data-print-sheet="authority"] #honda-invoice-print { display: none !important; }
+  body:not([data-print-sheet="authority"]) #honda-authority-print { display: none !important; }
+  #honda-invoice-print .hp-chrome,
+  #honda-authority-print .hp-chrome { display: none !important; }
+  body[data-print-sheet="authority"] #honda-authority-print .hp-value.hp-off,
+  body[data-print-sheet="authority"] #honda-authority-print .hp-value.hp-off * {
+    display: none !important;
+    visibility: hidden !important;
+  }
+  .honda-authority-opt { display: none !important; }
+  #honda-invoice-print .hp-value,
+  #honda-authority-print .hp-value {
+    cursor: default !important;
+    outline: none !important;
+  }
+  #honda-invoice-print .hp-name,
+  #honda-invoice-print .hp-addr,
+  #honda-authority-print [data-hp-key="nameTop"],
+  #honda-authority-print [data-hp-key="addrTop"],
+  #honda-authority-print [data-hp-key="nameBot"],
+  #honda-authority-print [data-hp-key="addrBot"] {
+    left: 0 !important;
+    width: 210mm !important;
+    max-width: 210mm !important;
+    text-align: center !important;
+  }
+  .honda-style-bar { display: none !important; }
+  .honda-print-preview-wrap {
+    display: block !important;
+    background: transparent !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    overflow: visible !important;
+  }
+}
