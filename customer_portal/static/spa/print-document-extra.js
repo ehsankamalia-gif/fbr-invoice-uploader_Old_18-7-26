@@ -612,10 +612,20 @@
     var buttons = document.querySelectorAll('button');
     for (var i = 0; i < buttons.length; i += 1) {
       var t = (buttons[i].textContent || '').replace(/\s+/g, ' ').trim();
-      if (!honda && /Print Honda pad/i.test(t)) honda = buttons[i];
+      if (!honda && /Print Honda pad|Print Invoice/i.test(t)) honda = buttons[i];
       if (!authority && /Print Authority letter/i.test(t)) authority = buttons[i];
     }
     return { honda: honda, authority: authority };
+  }
+
+  function relabelInvoicePrintButton() {
+    var buttons = document.querySelectorAll('.print-doc-tabs-print button, [data-print-tab-print-btn="invoice"]');
+    for (var i = 0; i < buttons.length; i += 1) {
+      var t = (buttons[i].textContent || '').replace(/\s+/g, ' ').trim();
+      if (/^Print Honda pad$/i.test(t)) {
+        buttons[i].innerHTML = '<i class="fas fa-print mr-2"></i>Print Invoice';
+      }
+    }
   }
 
   function ensurePrintTabs() {
@@ -629,6 +639,7 @@
           if (!vueBtns[t].getAttribute('data-print-tab')) vueBtns[t].setAttribute('data-print-tab', names[t]);
         }
       }
+      relabelInvoicePrintButton();
       ensureAuthorityYearToggle();
       return;
     }
@@ -646,7 +657,7 @@
         '<button type="button" data-print-tab="invoice">Invoice</button>',
         '<button type="button" data-print-tab="authority">Authority letter</button>',
         '<span class="print-doc-tabs-print">',
-        '<button type="button" class="px-4 py-2 border rounded-lg" data-print-tab-print-btn="invoice"><i class="fas fa-print mr-2"></i>Print Honda pad</button>',
+        '<button type="button" class="px-4 py-2 border rounded-lg" data-print-tab-print-btn="invoice"><i class="fas fa-print mr-2"></i>Print Invoice</button>',
         '<label class="honda-authority-opt print:hidden"><input type="checkbox" data-authority-show-year> Show year</label>',
         '<button type="button" class="px-4 py-2 border rounded-lg" data-print-tab-print-btn="authority"><i class="fas fa-print mr-2"></i>Print Authority letter</button>',
         '</span>',
@@ -679,7 +690,7 @@
     for (var b = 0; b < cardButtons.length; b += 1) {
       if (cardButtons[b].hasAttribute('data-print-tab-print-btn')) continue;
       var label = (cardButtons[b].textContent || '').replace(/\s+/g, ' ').trim();
-      if (/^Print( Honda pad)?$/i.test(label) || /Print Authority letter/i.test(label)) {
+      if (/^Print( Honda pad| Invoice)?$/i.test(label) || /Print Authority letter/i.test(label)) {
         cardButtons[b].style.display = 'none';
       }
     }
@@ -742,7 +753,7 @@
     var buttons = document.querySelectorAll('button');
     var hondaBtn = null;
     for (var i = 0; i < buttons.length; i += 1) {
-      if (/Print Honda pad|Print\s*$/i.test((buttons[i].textContent || '').trim())) {
+      if (/Print Honda pad|Print Invoice|Print\s*$/i.test((buttons[i].textContent || '').trim())) {
         hondaBtn = buttons[i];
         break;
       }

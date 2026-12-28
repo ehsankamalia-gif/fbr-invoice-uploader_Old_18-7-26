@@ -341,7 +341,7 @@ onBeforeUnmount(() => {
         <button type="button" data-print-tab="authority" :class="{ 'is-on': printTab === 'authority' }" @click="setPrintTab('authority')">Authority letter</button>
         <span class="print-doc-tabs-print">
           <button type="button" class="px-4 py-2 border rounded-lg" title="Print onto Honda invoice pad" @click="printPage('invoice')">
-            <i class="fas fa-print mr-2"></i>Print Honda pad
+            <i class="fas fa-print mr-2"></i>Print Invoice
           </button>
           <label v-show="printTab === 'authority'" class="honda-authority-opt print:hidden">
             <input type="checkbox" data-authority-show-year v-model="showAuthorityYear">
