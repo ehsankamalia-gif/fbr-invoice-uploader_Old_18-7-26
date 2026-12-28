@@ -57,7 +57,84 @@
     var selectedKey = '';
     var dragging = false;
     var layoutLocked = true;
+    var savedRange = null;
     var CENTER_KEYS = cfg.centerKeys || {};
+
+    function isNameAddrKey(key) {
+      return !!(key && URDU_NAME_ADDR[key]);
+    }
+
+    function fieldSelection(el) {
+      if (!el || !isNameAddrKey(el.getAttribute('data-hp-key'))) return null;
+      var range = null;
+      var sel = window.getSelection();
+      if (sel && sel.rangeCount && !sel.isCollapsed) {
+        var live = sel.getRangeAt(0);
+        if (el.contains(live.commonAncestorContainer) && String(live)) range = live;
+      }
+      if (!range && savedRange && el.contains(savedRange.commonAncestorContainer) && String(savedRange)) {
+        range = savedRange;
+      }
+      if (!range) return null;
+      return { sel: sel, range: range };
+    }
+
+    function pxToPt(px) {
+      var n = Number(px);
+      if (!isFinite(n) || n <= 0) return 11;
+      return Math.max(6, Math.min(36, Math.round(n * 72 / 96)));
+    }
+
+    function selectionFontSize(range) {
+      var node = range.startContainer;
+      if (node && node.nodeType === 3) node = node.parentElement;
+      if (!node || !node.nodeType) return 11;
+      return pxToPt(window.getComputedStyle(node).fontSize);
+    }
+
+    function saveRichHtml(el) {
+      var key = el && el.getAttribute('data-hp-key');
+      if (!key || !isNameAddrKey(key)) return;
+      var hasRun = !!el.querySelector('.hp-run');
+      patchField(key, {
+        richHtml: hasRun ? el.innerHTML : '',
+        richText: String(el.textContent || '').trim(),
+      });
+    }
+
+    function styleFieldSelection(el, extra) {
+      var hit = fieldSelection(el);
+      if (!hit) return false;
+      var span = document.createElement('span');
+      span.className = 'hp-run';
+      if (typeof extra.fontSize === 'number') span.style.fontSize = extra.fontSize + 'pt';
+      if (extra.color) span.style.color = extra.color;
+      try {
+        hit.range.surroundContents(span);
+      } catch (err) {
+        span.appendChild(hit.range.extractContents());
+        hit.range.insertNode(span);
+      }
+      saveRichHtml(el);
+      try {
+        var next = document.createRange();
+        next.selectNodeContents(span);
+        savedRange = next.cloneRange();
+        if (hit.sel) {
+          hit.sel.removeAllRanges();
+          hit.sel.addRange(next);
+        }
+      } catch (err2) {
+        savedRange = null;
+      }
+      return true;
+    }
+
+    function rememberSelection() {
+      var el = fieldEl(selectedKey);
+      var hit = fieldSelection(el);
+      savedRange = hit ? hit.range.cloneRange() : null;
+    }
 
     function isCenterKey(key) {
       return !!(key && CENTER_KEYS[key]);
@@ -251,6 +328,9 @@
         }
         if (typeof pos.top === 'number') nodes[i].style.top = pos.top + 'mm';
         applyStyle(nodes[i], pos);
+        if (isNameAddrKey(key) && pos.richHtml && String(nodes[i].textContent || '').trim() === String(pos.richText || '').trim()) {
+          nodes[i].innerHTML = pos.richHtml;
+        }
       }
     }
 
@@ -295,9 +375,10 @@
       var el = event.currentTarget;
       var sheet = sheetEl();
       if (!sheet || !el) return;
-      event.preventDefault();
       var key = el.getAttribute('data-hp-key');
       selectField(el);
+      if (layoutLocked && isNameAddrKey(key)) return;
+      event.preventDefault();
       if (layoutLocked) return;
       var startX = event.clientX;
       var startY = event.clientY;
@@ -380,7 +461,7 @@
         '<button type="button" class="honda-layout-lock is-locked" data-hp-lock aria-pressed="true" title="Unlock to reposition fields">',
         '<i class="fas fa-lock" aria-hidden="true"></i> Layout locked',
         '</button>',
-        '<span class="honda-style-target" data-hp-target>Select a field</span>',
+        '<span class="honda-style-target" data-hp-target>Select a field. Highlight name or address text to style part of it.</span>',
         '<div class="honda-style-controls">',
         '<span class="honda-style-group">',
         '<button type="button" data-hp-size="-1" title="Smaller">A−</button>',
@@ -408,6 +489,10 @@
     function bindToolbar(bar) {
       bar.addEventListener('pointerdown', function (event) {
         event.stopPropagation();
+        rememberSelection();
+      });
+      bar.addEventListener('mousedown', function () {
+        rememberSelection();
       });
       bar.addEventListener('click', function (event) {
         var lockBtn = event.target.closest('[data-hp-lock]');
@@ -430,14 +515,21 @@
       bar.querySelector('[data-hp-font-size]').addEventListener('change', function (event) {
         var n = Number(event.target.value);
         if (!isFinite(n)) return;
-        if (isQrKey(selectedKey, fieldEl(selectedKey))) setStyle({ sizeInch: Math.max(0.7, Math.min(1, n)) });
-        else if (isLogoKey(selectedKey, fieldEl(selectedKey))) setStyle({ widthMm: Math.max(12, Math.min(45, n)) });
+        var el = fieldEl(selectedKey);
+        if (isQrKey(selectedKey, el)) setStyle({ sizeInch: Math.max(0.7, Math.min(1, n)) });
+        else if (isLogoKey(selectedKey, el)) setStyle({ widthMm: Math.max(12, Math.min(45, n)) });
+        else if (el && styleFieldSelection(el, { fontSize: Math.max(6, Math.min(36, n)) })) syncToolbar();
         else setStyle({ fontSize: Math.max(6, Math.min(36, n)) });
       });
       bar.querySelector('[data-hp-font-family]').addEventListener('change', function (event) {
         setStyle({ fontFamily: event.target.value });
       });
       bar.querySelector('[data-hp-color]').addEventListener('input', function (event) {
+        var el = fieldEl(selectedKey);
+        if (el && styleFieldSelection(el, { color: event.target.value })) {
+          syncToolbar();
+          return;
+        }
         setStyle({ color: event.target.value });
       });
     }
@@ -462,7 +554,7 @@
         controls[i].disabled = !enabled;
       }
       if (!enabled) {
-        if (target) target.textContent = 'Select a field';
+        if (target) target.textContent = 'Select a field. Highlight name or address text to style part of it.';
         var idleToggles = bar.querySelectorAll('[data-hp-toggle]');
         for (var t = 0; t < idleToggles.length; t += 1) idleToggles[t].classList.remove('is-on');
         return;
@@ -473,7 +565,9 @@
       var isImage = isQr || isLogo;
       bar.classList.toggle('is-qr', isImage);
       if (target) {
-        target.textContent = isQr ? 'QR code (v2 25×25)' : (isLogo ? 'FBR POS logo' : (LABELS[selectedKey] || selectedKey));
+        var label = isQr ? 'QR code (v2 25×25)' : (isLogo ? 'FBR POS logo' : (LABELS[selectedKey] || selectedKey));
+        if (isNameAddrKey(selectedKey) && fieldSelection(el)) label += ' (selection)';
+        target.textContent = label;
       }
       var unit = bar.querySelector('[data-hp-size-unit]');
       if (unit) unit.textContent = isQr ? 'in' : (isLogo ? 'mm' : 'pt');
@@ -526,6 +620,10 @@
     function setStyle(extra) {
       var el = fieldEl(selectedKey);
       if (!el) return;
+      if ((typeof extra.fontSize === 'number' || extra.color) && !extra.fontFamily && !extra.fontWeight && !extra.fontStyle && !extra.textDecoration && styleFieldSelection(el, extra)) {
+        syncToolbar();
+        return;
+      }
       var next = Object.assign({}, currentStyle(el), extra);
       applyStyle(el, next);
       patchField(selectedKey, next);
@@ -542,6 +640,13 @@
       }
       if (isLogoKey(selectedKey, el)) {
         setStyle({ widthMm: Math.max(12, Math.min(45, currentStyle(el).widthMm + delta)) });
+        return;
+      }
+      var hit = fieldSelection(el);
+      if (hit) {
+        var selSize = Math.max(6, Math.min(36, selectionFontSize(hit.range) + delta));
+        styleFieldSelection(el, { fontSize: selSize });
+        syncToolbar();
         return;
       }
       var size = currentStyle(el).fontSize + delta;
@@ -571,6 +676,7 @@
       el.style.fontWeight = '';
       el.style.fontStyle = '';
       el.style.textDecoration = '';
+      if (el.querySelector && el.querySelector('.hp-run')) el.textContent = el.textContent;
       if (isQrKey(selectedKey, el) || isLogoKey(selectedKey, el)) {
         el.style.width = '';
         el.style.height = '';
@@ -604,6 +710,20 @@
       if (t.closest('.honda-style-bar')) return;
       if (t.closest('#' + SHEET_ID + ' .hp-value')) return;
       if (t.closest('#' + SHEET_ID)) selectField(null);
+    });
+
+    document.addEventListener('selectionchange', function () {
+      if (!layoutLocked) return;
+      var sheet = sheetEl();
+      if (!sheet) return;
+      var sel = window.getSelection();
+      if (!sel || !sel.rangeCount || sel.isCollapsed) return;
+      var node = sel.anchorNode;
+      if (!node) return;
+      var host = (node.nodeType === 1 ? node : node.parentElement);
+      host = host && host.closest && host.closest('#' + SHEET_ID + ' .hp-value[data-hp-key]');
+      if (!host || !isNameAddrKey(host.getAttribute('data-hp-key'))) return;
+      if (selectedKey !== host.getAttribute('data-hp-key')) selectField(host);
     });
 
     window.addEventListener(READY_EVENT, ready);

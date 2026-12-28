@@ -249,6 +249,29 @@ input[dir="rtl"][data-address-shortcode] {
   outline-offset: 2px;
   z-index: 20;
 }
+#honda-invoice-print.hp-layout-locked .hp-name,
+#honda-invoice-print.hp-layout-locked .hp-addr,
+#honda-authority-print.hp-layout-locked [data-hp-key="nameTop"],
+#honda-authority-print.hp-layout-locked [data-hp-key="addrTop"],
+#honda-authority-print.hp-layout-locked [data-hp-key="nameBot"],
+#honda-authority-print.hp-layout-locked [data-hp-key="addrBot"],
+.honda-print-preview-wrap.hp-layout-locked .hp-name,
+.honda-print-preview-wrap.hp-layout-locked .hp-addr,
+.honda-print-preview-wrap.hp-layout-locked [data-hp-key="nameTop"],
+.honda-print-preview-wrap.hp-layout-locked [data-hp-key="addrTop"],
+.honda-print-preview-wrap.hp-layout-locked [data-hp-key="nameBot"],
+.honda-print-preview-wrap.hp-layout-locked [data-hp-key="addrBot"] {
+  user-select: text !important;
+  -webkit-user-select: text !important;
+  cursor: text;
+  touch-action: auto;
+}
+#honda-invoice-print .hp-run,
+#honda-authority-print .hp-run {
+  font-weight: inherit;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
 #honda-invoice-print .hp-value.hp-dragging,
 #honda-authority-print .hp-value.hp-dragging {
   cursor: grabbing;

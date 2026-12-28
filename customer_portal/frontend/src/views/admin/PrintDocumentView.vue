@@ -453,7 +453,7 @@ onBeforeUnmount(() => {
 
     <div v-show="printTab === 'invoice'" data-print-tab-panel="invoice" :class="{ 'is-on': printTab === 'invoice' }" id="honda-print-preview-wrap" class="honda-print-preview-wrap" data-honda-print="vue">
       <p class="honda-print-hint print:hidden">
-        Edit name, father, address, date, or year above if needed. Layout is locked so fields cannot be dragged by accident. Unlock layout to reposition, then lock again. Click a pad value to change size, color, and font. Then print (A4, 100%, no margins).
+        Edit name, father, address, date, or year above if needed. Layout is locked so fields cannot be dragged by accident. Unlock layout to reposition, then lock again. Highlight part of the name or address to change only that text’s size or color. Then print (A4, 100%, no margins).
       </p>
       <div id="honda-invoice-print">
         <span class="hp-value hp-fbr-logo" data-hp-key="fbrLogo">
@@ -465,8 +465,8 @@ onBeforeUnmount(() => {
         <span class="hp-value hp-fbr hp-wrap" data-hp-key="fbr">{{ fbrInvoiceNumber }}</span>
         <span class="hp-value hp-date" data-hp-key="date">{{ printDate }}</span>
         <span class="hp-value hp-no" data-hp-key="no">{{ result.invoice_number }}</span>
-        <span class="hp-value hp-name" data-hp-key="name" :dir="nameLineIsUrdu ? 'rtl' : 'ltr'">{{ buyerLine }}</span>
-        <span class="hp-value hp-addr hp-wrap" data-hp-key="addr" :dir="addressIsUrdu ? 'rtl' : 'ltr'">{{ buyerAddress }}</span>
+        <span class="hp-value hp-name" data-hp-key="name" :dir="nameLineIsUrdu ? 'rtl' : 'ltr'" v-once>{{ buyerLine }}</span>
+        <span class="hp-value hp-addr hp-wrap" data-hp-key="addr" :dir="addressIsUrdu ? 'rtl' : 'ltr'" v-once>{{ buyerAddress }}</span>
         <span class="hp-value hp-moto" data-hp-key="moto">{{ printMotorcycle }}</span>
         <span class="hp-value hp-engine" data-hp-key="engine">{{ result.engine }}</span>
         <span class="hp-value hp-chassis" data-hp-key="chassis">{{ result.chassis }}</span>
@@ -483,7 +483,7 @@ onBeforeUnmount(() => {
 
     <div v-show="printTab === 'authority'" data-print-tab-panel="authority" :class="{ 'is-on': printTab === 'authority' }" id="honda-authority-preview-wrap" class="honda-print-preview-wrap" data-honda-authority="vue">
       <p class="honda-print-hint print:hidden">
-        Authority letter pad. Layout is locked so fields cannot be dragged by accident. Unlock layout to reposition, then lock again. Year is optional. Click a value for size, color, and font. Then print (A4, 100%, no margins).
+        Authority letter pad. Layout is locked so fields cannot be dragged by accident. Unlock layout to reposition, then lock again. Highlight part of the name or address to change only that text’s size or color. Year is optional. Then print (A4, 100%, no margins).
       </p>
       <label class="honda-print-hint honda-authority-opt print:hidden">
         <input type="checkbox" data-authority-show-year v-model="showAuthorityYear">
@@ -492,12 +492,12 @@ onBeforeUnmount(() => {
       <div id="honda-authority-print">
         <span class="hp-value" data-hp-key="dateTop">{{ printDate }}</span>
         <span class="hp-value" :class="{ 'hp-off': !showAuthorityYear }" data-hp-key="yearTop">{{ printYear }}</span>
-        <span class="hp-value" data-hp-key="nameTop" :dir="nameLineIsUrdu ? 'rtl' : 'ltr'">{{ buyerLine }}</span>
-        <span class="hp-value hp-wrap" data-hp-key="addrTop" :dir="addressIsUrdu ? 'rtl' : 'ltr'">{{ buyerAddress }}</span>
+        <span class="hp-value" data-hp-key="nameTop" :dir="nameLineIsUrdu ? 'rtl' : 'ltr'" v-once>{{ buyerLine }}</span>
+        <span class="hp-value hp-wrap" data-hp-key="addrTop" :dir="addressIsUrdu ? 'rtl' : 'ltr'" v-once>{{ buyerAddress }}</span>
         <span class="hp-value" data-hp-key="dateBot">{{ printDate }}</span>
         <span class="hp-value" :class="{ 'hp-off': !showAuthorityYear }" data-hp-key="yearBot">{{ printYear }}</span>
-        <span class="hp-value" data-hp-key="nameBot" :dir="nameLineIsUrdu ? 'rtl' : 'ltr'">{{ buyerLine }}</span>
-        <span class="hp-value hp-wrap" data-hp-key="addrBot" :dir="addressIsUrdu ? 'rtl' : 'ltr'">{{ buyerAddress }}</span>
+        <span class="hp-value" data-hp-key="nameBot" :dir="nameLineIsUrdu ? 'rtl' : 'ltr'" v-once>{{ buyerLine }}</span>
+        <span class="hp-value hp-wrap" data-hp-key="addrBot" :dir="addressIsUrdu ? 'rtl' : 'ltr'" v-once>{{ buyerAddress }}</span>
       </div>
     </div>
     </div>

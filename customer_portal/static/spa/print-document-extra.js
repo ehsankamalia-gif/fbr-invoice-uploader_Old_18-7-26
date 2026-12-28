@@ -251,6 +251,13 @@
     ensureInput(yearDd, 'data-print-year', 'year', false);
   }
 
+  function setPadPlain(el, next) {
+    if (!el) return;
+    var want = String(next == null ? '' : next);
+    if ((el.textContent || '').trim() === want.trim()) return;
+    el.textContent = want;
+  }
+
   function updatePadFields() {
     var sheet = document.getElementById('honda-invoice-print');
     if (!sheet) return;
@@ -265,8 +272,8 @@
     var nameEl = sheet.querySelector('[data-hp-key="name"]');
     var addrEl = sheet.querySelector('[data-hp-key="addr"]');
     var dateEl = sheet.querySelector('[data-hp-key="date"]');
-    if (nameEl) nameEl.textContent = buyerLine() === '—' ? '' : buyerLine();
-    if (addrEl) addrEl.textContent = clean(last.address);
+    setPadPlain(nameEl, buyerLine() === '—' ? '' : buyerLine());
+    setPadPlain(addrEl, clean(last.address));
     if (dateEl) dateEl.textContent = clean(last.date) || fmtDate(last.datetime);
     var yearEl = sheet.querySelector('[data-hp-key="model"]');
     if (yearEl) yearEl.textContent = clean(last.year);
@@ -300,7 +307,12 @@
       };
       Object.keys(map).forEach(function (key) {
         var node = al.querySelector('[data-hp-key="' + key + '"]');
-        if (node) node.textContent = clean(map[key]);
+        if (!node) return;
+        if (key === 'nameTop' || key === 'nameBot' || key === 'addrTop' || key === 'addrBot') {
+          setPadPlain(node, clean(map[key]));
+        } else {
+          node.textContent = clean(map[key]);
+        }
       });
       applyAuthorityYear();
     }
