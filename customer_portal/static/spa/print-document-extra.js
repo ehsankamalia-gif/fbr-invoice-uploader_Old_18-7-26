@@ -65,16 +65,38 @@
     el.setAttribute('dir', urdu ? 'rtl' : 'ltr');
   }
 
+  function applyUrduFont(el, urdu) {
+    if (!el) return;
+    var fam = String(el.style.fontFamily || '').replace(/['"]/g, '').toLowerCase();
+    var isJameel = fam.indexOf('jameel noori nastaleeq') !== -1;
+    var isDefault = !fam || fam.indexOf('arial') === 0;
+    if (urdu) {
+      if (isDefault || isJameel) el.style.fontFamily = '"Jameel Noori Nastaleeq", serif';
+    } else if (isJameel) {
+      el.style.fontFamily = '';
+    }
+  }
+
   function applyNameAddressDir() {
     var nameUrdu = hasUrdu(last.buyer) || hasUrdu(last.father);
     var addrUrdu = hasUrdu(last.address);
-    setDir(document.querySelector('[data-print-name], input[aria-label="Name"]'), hasUrdu(last.buyer));
-    setDir(document.querySelector('[data-print-address], [data-address-shortcode]'), addrUrdu);
+    var nameInput = document.querySelector('[data-print-name], input[aria-label="Name"]');
+    var addrInput = document.querySelector('[data-print-address], [data-address-shortcode]');
+    setDir(nameInput, hasUrdu(last.buyer));
+    setDir(addrInput, addrUrdu);
+    applyUrduFont(nameInput, hasUrdu(last.buyer));
+    applyUrduFont(addrInput, addrUrdu);
     ['name', 'addr'].forEach(function (key) {
-      setDir(document.querySelector('#honda-invoice-print [data-hp-key="' + key + '"]'), key === 'name' ? nameUrdu : addrUrdu);
+      var node = document.querySelector('#honda-invoice-print [data-hp-key="' + key + '"]');
+      var urdu = key === 'name' ? nameUrdu : addrUrdu;
+      setDir(node, urdu);
+      applyUrduFont(node, urdu);
     });
     ['nameTop', 'nameBot', 'addrTop', 'addrBot'].forEach(function (key) {
-      setDir(document.querySelector('#honda-authority-print [data-hp-key="' + key + '"]'), key.indexOf('name') === 0 ? nameUrdu : addrUrdu);
+      var node = document.querySelector('#honda-authority-print [data-hp-key="' + key + '"]');
+      var urdu = key.indexOf('name') === 0 ? nameUrdu : addrUrdu;
+      setDir(node, urdu);
+      applyUrduFont(node, urdu);
     });
   }
 

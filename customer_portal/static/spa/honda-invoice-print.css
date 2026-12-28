@@ -1,4 +1,11 @@
 /* Honda pre-printed invoice pad (A4). On screen: filled preview. On print: values only. */
+@font-face {
+  font-family: "Jameel Noori Nastaleeq";
+  src: url("/static/spa/fonts/jameel-noori-nastaleeq.woff2") format("woff2");
+  font-weight: normal;
+  font-style: normal;
+  font-display: swap;
+}
 .honda-print-preview-wrap {
   margin-top: 1.5rem;
   overflow: auto;
@@ -72,6 +79,8 @@ textarea[dir="rtl"],
 input[dir="rtl"][data-address-shortcode] {
   text-align: right;
   direction: rtl;
+  font-family: "Jameel Noori Nastaleeq", serif;
+  font-weight: 400;
 }
 @media print {
   .print-edit-input,
@@ -324,6 +333,11 @@ input[dir="rtl"][data-address-shortcode] {
 }
 #honda-invoice-print .hp-name { top: 58mm; white-space: nowrap; }
 #honda-invoice-print .hp-addr { top: 69mm; white-space: normal; }
+#honda-invoice-print .hp-name[dir="rtl"],
+#honda-invoice-print .hp-addr[dir="rtl"] {
+  font-family: "Jameel Noori Nastaleeq", serif;
+  font-weight: 400;
+}
 
 #honda-invoice-print .hp-moto {
   left: 58mm;
@@ -368,6 +382,13 @@ input[dir="rtl"][data-address-shortcode] {
 #honda-authority-print [data-hp-key="yearBot"] { left: 165mm; top: 234mm; }
 #honda-authority-print [data-hp-key="nameBot"] { top: 250mm; white-space: nowrap; }
 #honda-authority-print [data-hp-key="addrBot"] { top: 258mm; white-space: normal; }
+#honda-authority-print [data-hp-key="nameTop"][dir="rtl"],
+#honda-authority-print [data-hp-key="addrTop"][dir="rtl"],
+#honda-authority-print [data-hp-key="nameBot"][dir="rtl"],
+#honda-authority-print [data-hp-key="addrBot"][dir="rtl"] {
+  font-family: "Jameel Noori Nastaleeq", serif;
+  font-weight: 400;
+}
 #honda-authority-print .hp-value.hp-off {
   display: none !important;
   visibility: hidden !important;

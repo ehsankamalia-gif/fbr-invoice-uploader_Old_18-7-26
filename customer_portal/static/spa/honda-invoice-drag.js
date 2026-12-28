@@ -7,8 +7,11 @@
   if (window.__hondaPadDrag) return;
   window.__hondaPadDrag = true;
 
+  var URDU_FONT = '"Jameel Noori Nastaleeq", serif';
+  var URDU_NAME_ADDR = { name: 1, addr: 1, nameTop: 1, addrTop: 1, nameBot: 1, addrBot: 1 };
   var FONT_FAMILIES = [
     ['Arial, Helvetica, sans-serif', 'Arial'],
+    ['"Jameel Noori Nastaleeq", serif', 'Jameel Noori Nastaleeq'],
     ['Calibri, Arial, sans-serif', 'Calibri'],
     ['Times New Roman, Times, serif', 'Times New Roman'],
     ['Georgia, serif', 'Georgia'],
@@ -16,6 +19,16 @@
     ['Consolas, "Courier New", monospace', 'Consolas'],
     ['"Courier New", Courier, monospace', 'Courier New'],
   ];
+
+  function isUrduNameAddr(el) {
+    var key = el && el.getAttribute ? el.getAttribute('data-hp-key') : '';
+    return !!(key && URDU_NAME_ADDR[key] && el.getAttribute('dir') === 'rtl');
+  }
+
+  function isDefaultFamily(fam) {
+    var text = String(fam || '').replace(/['"]/g, '').toLowerCase();
+    return !text || text.indexOf('arial') === 0;
+  }
 
   function csrf() {
     var match = document.cookie.match(/(?:^|; )csrftoken=([^;]+)/);
@@ -169,6 +182,7 @@
       var size = typeof saved.fontSize === 'number' ? saved.fontSize : defaultFontSize(el);
       var color = saved.color || (cs && rgbToHex(cs.color)) || '#111111';
       var family = saved.fontFamily || matchFamily(cs && cs.fontFamily) || FONT_FAMILIES[0][0];
+      if (isUrduNameAddr(el) && isDefaultFamily(family)) family = URDU_FONT;
       var weight = saved.fontWeight || ((cs && (cs.fontWeight === '700' || cs.fontWeight === 'bold')) ? 'bold' : 'normal');
       var italic = saved.fontStyle || ((cs && cs.fontStyle === 'italic') ? 'italic' : 'normal');
       var deco = saved.textDecoration || ((cs && String(cs.textDecorationLine || cs.textDecoration || '').indexOf('underline') !== -1) ? 'underline' : 'none');
@@ -210,7 +224,11 @@
       }
       if (typeof pos.fontSize === 'number') el.style.fontSize = pos.fontSize + 'pt';
       if (pos.color) el.style.color = pos.color;
-      if (pos.fontFamily) el.style.fontFamily = pos.fontFamily;
+      if (isUrduNameAddr(el) && isDefaultFamily(pos.fontFamily)) {
+        el.style.fontFamily = URDU_FONT;
+      } else if (pos.fontFamily) {
+        el.style.fontFamily = pos.fontFamily;
+      }
       if (pos.fontWeight) el.style.fontWeight = pos.fontWeight;
       if (pos.fontStyle) el.style.fontStyle = pos.fontStyle;
       if (pos.textDecoration) el.style.textDecoration = pos.textDecoration;
