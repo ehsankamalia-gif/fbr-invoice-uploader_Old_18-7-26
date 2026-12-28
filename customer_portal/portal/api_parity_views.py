@@ -844,6 +844,7 @@ def print_document_lookup_view(request):
         'address': (inv.customer.address if inv.customer else '') or '',
         'chassis': bike.chassis_number if bike else chassis,
         'engine': bike.engine_number if bike else '',
+        'color': (bike.color if bike else '') or '',
         'model': item.item_name or '',
         'total': inv.total_amount,
         'sale_value': inv.total_sale_value,

@@ -6,7 +6,7 @@
   if (window.__printDocumentExtra) return;
   window.__printDocumentExtra = true;
 
-  var last = { buyer: '', father: '', address: '' };
+  var last = { buyer: '', father: '', address: '', color: '' };
   var relation = 'S/O';
   var painting = false;
 
@@ -48,6 +48,7 @@
     last.buyer = data.buyer || '';
     last.father = data.father_name || '';
     last.address = data.address || '';
+    last.color = data.color || '';
     window.setTimeout(paint, 30);
     window.setTimeout(paint, 200);
     window.setTimeout(paint, 600);
@@ -61,22 +62,53 @@
     return null;
   }
 
+  function hasColorField(dl) {
+    var dts = dl.querySelectorAll('dt');
+    for (var i = 0; i < dts.length; i += 1) {
+      if ((dts[i].textContent || '').trim() === 'Color') return true;
+    }
+    return false;
+  }
+
+  function paintColor(dl) {
+    if (hasColorField(dl)) {
+      var colorEl = dl.querySelector('[data-print-color-value]');
+      if (colorEl) colorEl.textContent = clean(last.color) || '—';
+      return;
+    }
+    var dts = dl.querySelectorAll('dt');
+    var after = null;
+    for (var i = 0; i < dts.length; i += 1) {
+      var label = (dts[i].textContent || '').trim();
+      if (label === 'Engine' || label === 'Chassis') after = dts[i].parentNode;
+      if (label === 'Engine') break;
+    }
+    var colorWrap = document.createElement('div');
+    colorWrap.setAttribute('data-print-color', '1');
+    colorWrap.innerHTML = '<dt class="text-gray-500">Color</dt><dd class="font-semibold" data-print-color-value></dd>';
+    colorWrap.querySelector('[data-print-color-value]').textContent = clean(last.color) || '—';
+    if (after && after.nextSibling) dl.insertBefore(colorWrap, after.nextSibling);
+    else if (after) dl.appendChild(colorWrap);
+    else dl.appendChild(colorWrap);
+  }
+
   function paint() {
     if (painting || !isPrintPage()) return;
-    if (document.querySelector('[data-print-extra="vue"]')) return;
     var dl = resultDl();
     if (!dl) return;
     painting = true;
     try {
+      var vueExtras = !!document.querySelector('[data-print-extra="vue"]');
       var dts = dl.querySelectorAll('dt');
       for (var i = 0; i < dts.length; i += 1) {
         if ((dts[i].textContent || '').trim() === 'Buyer') {
           var buyerDd = dts[i].parentNode && dts[i].parentNode.querySelector('dd');
-          if (buyerDd) buyerDd.textContent = buyerLine();
+          if (buyerDd && !vueExtras) buyerDd.textContent = buyerLine();
           break;
         }
       }
-      if (!dl.querySelector('[data-print-extra="1"]')) {
+      paintColor(dl);
+      if (!vueExtras && !dl.querySelector('[data-print-extra="1"]')) {
         if (!document.getElementById('print-document-extra-style')) {
           var style = document.createElement('style');
           style.id = 'print-document-extra-style';

@@ -253,6 +253,7 @@ onBeforeUnmount(() => {
         </div>
         <div><dt class="text-gray-500">Chassis</dt><dd class="font-semibold">{{ result.chassis }}</dd></div>
         <div><dt class="text-gray-500">Engine</dt><dd class="font-semibold">{{ result.engine }}</dd></div>
+        <div><dt class="text-gray-500">Color</dt><dd class="font-semibold">{{ result.color || '—' }}</dd></div>
         <div><dt class="text-gray-500">Model</dt><dd class="font-semibold">{{ result.model }}</dd></div>
         <div><dt class="text-gray-500">Date</dt><dd class="font-semibold">{{ result.datetime }}</dd></div>
         <div><dt class="text-gray-500">Sale Value</dt><dd class="font-semibold">{{ formatMoney(result.sale_value) }}</dd></div>
