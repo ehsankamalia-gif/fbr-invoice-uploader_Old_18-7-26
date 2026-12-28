@@ -5,6 +5,12 @@ import AddressShortcodeField from '../../components/ui/AddressShortcodeField.vue
 import { formatMoney } from '../../utils/format';
 
 const RELATIONS = ['S/O', 'D/O', 'W/O'];
+const URDU_RELATIONS = { 'S/O': 'ولد', 'D/O': 'بنت', 'W/O': 'زوجہ' };
+const URDU_LETTER = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
+
+function hasUrdu(value) {
+  return URDU_LETTER.test(String(value || ''));
+}
 const chassis = ref('');
 const result = ref(null);
 const error = ref('');
@@ -33,6 +39,7 @@ function usableFatherName(raw) {
   const text = String(raw || '').trim();
   if (!text || /^n\/a$/i.test(text) || text === '—') return '';
   if (/date\s*of\s*birth|age\s*group|father\s*\/?\s*husband|^s\/o$|^d\/o$|^w\/o$/i.test(text)) return '';
+  if (hasUrdu(text)) return text;
   const letters = (text.match(/[A-Za-z]/g) || []).length;
   if (letters < 3) return '';
   return text;
@@ -40,12 +47,17 @@ function usableFatherName(raw) {
 
 const fatherName = computed(() => String(editFather.value || '').trim());
 const buyerAddress = computed(() => String(editAddress.value || '').trim());
+const nameLineIsUrdu = computed(() => hasUrdu(editName.value) || hasUrdu(fatherName.value));
+const addressIsUrdu = computed(() => hasUrdu(editAddress.value));
 const buyerLine = computed(() => {
   const name = String(editName.value || '').trim();
   const father = fatherName.value;
   if (!name) return '—';
   if (!father) return name;
-  return `${name} ${relationPrefix.value} ${father}`;
+  const relation = nameLineIsUrdu.value
+    ? (URDU_RELATIONS[relationPrefix.value] || relationPrefix.value)
+    : relationPrefix.value;
+  return `${name} ${relation} ${father}`;
 });
 
 function pad2(n) {
@@ -371,6 +383,7 @@ onBeforeUnmount(() => {
               v-model="editName"
               type="text"
               class="print-edit-input"
+              :dir="hasUrdu(editName) ? 'rtl' : 'ltr'"
               aria-label="Name"
             />
           </dd>
@@ -400,6 +413,7 @@ onBeforeUnmount(() => {
             <AddressShortcodeField
               compact
               v-model="editAddress"
+              :dir="addressIsUrdu ? 'rtl' : 'ltr'"
               placeholder="Type KT, then press Space or Enter"
             />
           </dd>
@@ -451,8 +465,8 @@ onBeforeUnmount(() => {
         <span class="hp-value hp-fbr hp-wrap" data-hp-key="fbr">{{ fbrInvoiceNumber }}</span>
         <span class="hp-value hp-date" data-hp-key="date">{{ printDate }}</span>
         <span class="hp-value hp-no" data-hp-key="no">{{ result.invoice_number }}</span>
-        <span class="hp-value hp-name" data-hp-key="name">{{ buyerLine }}</span>
-        <span class="hp-value hp-addr hp-wrap" data-hp-key="addr">{{ buyerAddress }}</span>
+        <span class="hp-value hp-name" data-hp-key="name" :dir="nameLineIsUrdu ? 'rtl' : 'ltr'">{{ buyerLine }}</span>
+        <span class="hp-value hp-addr hp-wrap" data-hp-key="addr" :dir="addressIsUrdu ? 'rtl' : 'ltr'">{{ buyerAddress }}</span>
         <span class="hp-value hp-moto" data-hp-key="moto">{{ printMotorcycle }}</span>
         <span class="hp-value hp-engine" data-hp-key="engine">{{ result.engine }}</span>
         <span class="hp-value hp-chassis" data-hp-key="chassis">{{ result.chassis }}</span>
@@ -478,12 +492,12 @@ onBeforeUnmount(() => {
       <div id="honda-authority-print">
         <span class="hp-value" data-hp-key="dateTop">{{ printDate }}</span>
         <span class="hp-value" :class="{ 'hp-off': !showAuthorityYear }" data-hp-key="yearTop">{{ printYear }}</span>
-        <span class="hp-value" data-hp-key="nameTop">{{ buyerLine }}</span>
-        <span class="hp-value hp-wrap" data-hp-key="addrTop">{{ buyerAddress }}</span>
+        <span class="hp-value" data-hp-key="nameTop" :dir="nameLineIsUrdu ? 'rtl' : 'ltr'">{{ buyerLine }}</span>
+        <span class="hp-value hp-wrap" data-hp-key="addrTop" :dir="addressIsUrdu ? 'rtl' : 'ltr'">{{ buyerAddress }}</span>
         <span class="hp-value" data-hp-key="dateBot">{{ printDate }}</span>
         <span class="hp-value" :class="{ 'hp-off': !showAuthorityYear }" data-hp-key="yearBot">{{ printYear }}</span>
-        <span class="hp-value" data-hp-key="nameBot">{{ buyerLine }}</span>
-        <span class="hp-value hp-wrap" data-hp-key="addrBot">{{ buyerAddress }}</span>
+        <span class="hp-value" data-hp-key="nameBot" :dir="nameLineIsUrdu ? 'rtl' : 'ltr'">{{ buyerLine }}</span>
+        <span class="hp-value hp-wrap" data-hp-key="addrBot" :dir="addressIsUrdu ? 'rtl' : 'ltr'">{{ buyerAddress }}</span>
       </div>
     </div>
     </div>

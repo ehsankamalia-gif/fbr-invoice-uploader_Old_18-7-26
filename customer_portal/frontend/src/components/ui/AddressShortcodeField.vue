@@ -16,6 +16,7 @@ const props = defineProps({
   placeholder: { type: String, default: 'Type KT, then press Space or Enter' },
   compact: { type: Boolean, default: false },
   uppercase: { type: Boolean, default: true },
+  dir: { type: String, default: 'ltr' },
 });
 
 const emit = defineEmits(['update:modelValue']);
@@ -108,6 +109,7 @@ function onKeydown(event) {
       :placeholder="placeholder"
       autocomplete="off"
       data-address-shortcode="1"
+      :dir="dir === 'rtl' ? 'rtl' : 'ltr'"
       :class="inputClass"
       @input="onInput"
       @keydown="onKeydown"

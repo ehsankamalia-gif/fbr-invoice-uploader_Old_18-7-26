@@ -65,6 +65,14 @@
   resize: vertical;
   line-height: 1.35;
 }
+.print-edit-input[dir="rtl"],
+.print-edit-area[dir="rtl"],
+input[dir="rtl"].print-edit-input,
+textarea[dir="rtl"],
+input[dir="rtl"][data-address-shortcode] {
+  text-align: right;
+  direction: rtl;
+}
 @media print {
   .print-edit-input,
   .print-edit-area,
@@ -310,6 +318,7 @@
   box-sizing: border-box;
   padding: 0 18mm;
   text-align: center !important;
+  unicode-bidi: isolate;
   overflow: visible;
   text-overflow: clip;
 }
@@ -349,6 +358,7 @@
   box-sizing: border-box;
   padding: 0 18mm;
   text-align: center !important;
+  unicode-bidi: isolate;
   overflow: visible;
   text-overflow: clip;
 }

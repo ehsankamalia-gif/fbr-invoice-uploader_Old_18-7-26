@@ -31,13 +31,25 @@
     return text;
   }
 
+  function hasUrdu(value) {
+    return /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/.test(String(value || ''));
+  }
+
   function usableFather(value) {
     var text = clean(value);
     if (!text) return '';
     if (/date\s*of\s*birth|age\s*group|father\s*\/?\s*husband|^s\/o$|^d\/o$|^w\/o$/i.test(text)) return '';
+    if (hasUrdu(text)) return text;
     var letters = (text.match(/[A-Za-z]/g) || []).length;
     if (letters < 3) return '';
     return text;
+  }
+
+  function relationWord() {
+    if (!(hasUrdu(last.buyer) || hasUrdu(last.father))) return relation;
+    if (relation === 'D/O') return 'بنت';
+    if (relation === 'W/O') return 'زوجہ';
+    return 'ولد';
   }
 
   function buyerLine() {
@@ -45,7 +57,25 @@
     var father = clean(last.father);
     if (!name) return '—';
     if (!father) return name;
-    return name + ' ' + relation + ' ' + father;
+    return name + ' ' + relationWord() + ' ' + father;
+  }
+
+  function setDir(el, urdu) {
+    if (!el) return;
+    el.setAttribute('dir', urdu ? 'rtl' : 'ltr');
+  }
+
+  function applyNameAddressDir() {
+    var nameUrdu = hasUrdu(last.buyer) || hasUrdu(last.father);
+    var addrUrdu = hasUrdu(last.address);
+    setDir(document.querySelector('[data-print-name], input[aria-label="Name"]'), hasUrdu(last.buyer));
+    setDir(document.querySelector('[data-print-address], [data-address-shortcode]'), addrUrdu);
+    ['name', 'addr'].forEach(function (key) {
+      setDir(document.querySelector('#honda-invoice-print [data-hp-key="' + key + '"]'), key === 'name' ? nameUrdu : addrUrdu);
+    });
+    ['nameTop', 'nameBot', 'addrTop', 'addrBot'].forEach(function (key) {
+      setDir(document.querySelector('#honda-authority-print [data-hp-key="' + key + '"]'), key.indexOf('name') === 0 ? nameUrdu : addrUrdu);
+    });
   }
 
   function parseBody(raw) {
@@ -252,6 +282,7 @@
       });
       applyAuthorityYear();
     }
+    applyNameAddressDir();
   }
 
   function paint() {
@@ -311,6 +342,7 @@
       ensureAuthorityButton();
       ensureAuthorityYearToggle();
       updatePadFields();
+      applyNameAddressDir();
       ensurePrintTabs();
     } finally {
       painting = false;
@@ -617,6 +649,7 @@
       '<span class="hp-value hp-incl" data-hp-key="incl">' + esc(money(incl)) + '</span>',
       '<span class="hp-value hp-tot-incl" data-hp-key="totIncl">' + esc(money(incl)) + '</span>',
     ].join('');
+    applyNameAddressDir();
     ensurePrintTabs();
     window.dispatchEvent(new CustomEvent('honda-sheet-ready'));
   }
@@ -683,6 +716,7 @@
     ].join('');
     bindAuthorityYearToggle(wrap.querySelector('[data-authority-show-year]'));
     applyAuthorityYear();
+    applyNameAddressDir();
     ensureAuthorityButton();
     ensurePrintTabs();
     window.dispatchEvent(new CustomEvent('honda-authority-ready'));
