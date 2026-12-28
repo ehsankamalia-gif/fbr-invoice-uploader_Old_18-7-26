@@ -80,16 +80,47 @@
     }
 
     function pxToPt(px) {
-      var n = Number(px);
+      var n = parseFloat(px);
       if (!isFinite(n) || n <= 0) return 11;
       return Math.max(6, Math.min(36, Math.round(n * 72 / 96)));
     }
 
+    function readFontSize(node, cs) {
+      var inline = node && node.style && node.style.fontSize;
+      if (inline) {
+        var n = parseFloat(inline);
+        if (isFinite(n) && /pt/i.test(inline)) return Math.max(6, Math.min(36, Math.round(n)));
+      }
+      return pxToPt((cs || (node && window.getComputedStyle(node)) || {}).fontSize);
+    }
+
     function selectionFontSize(range) {
-      var node = range.startContainer;
+      var node = selectionNode(range);
+      if (!node) return 11;
+      return readFontSize(node, window.getComputedStyle(node));
+    }
+
+    function selectionNode(range) {
+      var node = range && range.startContainer;
       if (node && node.nodeType === 3) node = node.parentElement;
-      if (!node || !node.nodeType) return 11;
-      return pxToPt(window.getComputedStyle(node).fontSize);
+      if (!node || node.nodeType !== 1) return null;
+      return (node.closest && node.closest('.hp-run')) || node;
+    }
+
+    function selectionComputedStyle(range) {
+      var node = selectionNode(range);
+      if (!node) return null;
+      var cs = window.getComputedStyle(node);
+      var weight = String(cs.fontWeight || '');
+      var deco = String(cs.textDecorationLine || cs.textDecoration || '');
+      return {
+        fontSize: readFontSize(node, cs),
+        fontFamily: matchFamily(cs.fontFamily),
+        color: rgbToHex(cs.color),
+        fontWeight: (weight === 'bold' || Number(weight) >= 700) ? 'bold' : 'normal',
+        fontStyle: cs.fontStyle === 'italic' ? 'italic' : 'normal',
+        textDecoration: deco.indexOf('underline') !== -1 ? 'underline' : 'none',
+      };
     }
 
     function saveRichHtml(el) {
@@ -109,6 +140,10 @@
       span.className = 'hp-run';
       if (typeof extra.fontSize === 'number') span.style.fontSize = extra.fontSize + 'pt';
       if (extra.color) span.style.color = extra.color;
+      if (extra.fontFamily) span.style.fontFamily = extra.fontFamily;
+      if (extra.fontWeight) span.style.fontWeight = extra.fontWeight;
+      if (extra.fontStyle) span.style.fontStyle = extra.fontStyle;
+      if (extra.textDecoration) span.style.textDecoration = extra.textDecoration;
       try {
         hit.range.surroundContents(span);
       } catch (err) {
@@ -560,13 +595,25 @@
         return;
       }
       var style = currentStyle(el);
+      var hit = fieldSelection(el);
+      if (hit) {
+        var selStyle = selectionComputedStyle(hit.range);
+        if (selStyle) {
+          style.fontSize = selStyle.fontSize;
+          style.fontFamily = selStyle.fontFamily;
+          style.color = selStyle.color;
+          style.fontWeight = selStyle.fontWeight;
+          style.fontStyle = selStyle.fontStyle;
+          style.textDecoration = selStyle.textDecoration;
+        }
+      }
       var isQr = isQrKey(selectedKey, el);
       var isLogo = isLogoKey(selectedKey, el);
       var isImage = isQr || isLogo;
       bar.classList.toggle('is-qr', isImage);
       if (target) {
         var label = isQr ? 'QR code (v2 25×25)' : (isLogo ? 'FBR POS logo' : (LABELS[selectedKey] || selectedKey));
-        if (isNameAddrKey(selectedKey) && fieldSelection(el)) label += ' (selection)';
+        if (hit && isNameAddrKey(selectedKey)) label += ' (selection)';
         target.textContent = label;
       }
       var unit = bar.querySelector('[data-hp-size-unit]');
@@ -620,7 +667,7 @@
     function setStyle(extra) {
       var el = fieldEl(selectedKey);
       if (!el) return;
-      if ((typeof extra.fontSize === 'number' || extra.color) && !extra.fontFamily && !extra.fontWeight && !extra.fontStyle && !extra.textDecoration && styleFieldSelection(el, extra)) {
+      if (styleFieldSelection(el, extra)) {
         syncToolbar();
         return;
       }
@@ -656,7 +703,8 @@
     function toggleStyle(kind) {
       var el = fieldEl(selectedKey);
       if (!el) return;
-      var style = currentStyle(el);
+      var hit = fieldSelection(el);
+      var style = (hit && selectionComputedStyle(hit.range)) || currentStyle(el);
       if (kind === 'bold') setStyle({ fontWeight: style.fontWeight === 'bold' ? 'normal' : 'bold' });
       if (kind === 'italic') setStyle({ fontStyle: style.fontStyle === 'italic' ? 'normal' : 'italic' });
       if (kind === 'underline') setStyle({ textDecoration: style.textDecoration === 'underline' ? 'none' : 'underline' });
@@ -717,13 +765,18 @@
       var sheet = sheetEl();
       if (!sheet) return;
       var sel = window.getSelection();
-      if (!sel || !sel.rangeCount || sel.isCollapsed) return;
+      if (!sel || !sel.rangeCount || sel.isCollapsed) {
+        savedRange = null;
+        if (selectedKey && isNameAddrKey(selectedKey)) syncToolbar();
+        return;
+      }
       var node = sel.anchorNode;
       if (!node) return;
       var host = (node.nodeType === 1 ? node : node.parentElement);
       host = host && host.closest && host.closest('#' + SHEET_ID + ' .hp-value[data-hp-key]');
       if (!host || !isNameAddrKey(host.getAttribute('data-hp-key'))) return;
       if (selectedKey !== host.getAttribute('data-hp-key')) selectField(host);
+      else syncToolbar();
     });
 
     window.addEventListener(READY_EVENT, ready);
