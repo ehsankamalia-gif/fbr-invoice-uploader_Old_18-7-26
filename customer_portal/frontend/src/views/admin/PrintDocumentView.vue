@@ -3,10 +3,12 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { listPrintDocumentChassis, lookupPrintDocument } from '../../api/parity';
 import { formatMoney } from '../../utils/format';
 
+const RELATIONS = ['S/O', 'D/O', 'W/O'];
 const chassis = ref('');
 const result = ref(null);
 const error = ref('');
 const loading = ref(false);
+const relationPrefix = ref('S/O');
 const chassisOptions = ref([]);
 const listLoading = ref(false);
 const listError = ref('');
@@ -19,6 +21,16 @@ const menuPos = ref({ top: 0, left: 0, width: 320 });
 const filteredChassis = computed(() => {
   const query = chassis.value.trim().toUpperCase();
   return chassisOptions.value.filter((value) => !query || value.includes(query));
+});
+
+const fatherName = computed(() => String(result.value?.father_name || '').trim());
+const buyerAddress = computed(() => String(result.value?.address || '').trim());
+const buyerLine = computed(() => {
+  const name = String(result.value?.buyer || '').trim();
+  const father = fatherName.value;
+  if (!name) return '—';
+  if (!father || /^n\/a$/i.test(father)) return name;
+  return `${name} ${relationPrefix.value} ${father}`;
 });
 
 async function loadChassisOptions() {
@@ -141,6 +153,7 @@ async function lookup() {
   loading.value = true;
   try {
     result.value = await lookupPrintDocument(value);
+    relationPrefix.value = 'S/O';
   } catch (e) {
     error.value = e?.response?.data?.detail || 'Lookup failed';
   } finally {
@@ -216,8 +229,28 @@ onBeforeUnmount(() => {
         </button>
       </div>
       <dl class="grid md:grid-cols-2 gap-4 text-sm">
-        <div><dt class="text-gray-500">Buyer</dt><dd class="font-semibold">{{ result.buyer }}</dd></div>
+        <div>
+          <dt class="text-gray-500">Buyer</dt>
+          <dd class="font-semibold">{{ buyerLine }}</dd>
+        </div>
         <div><dt class="text-gray-500">CNIC</dt><dd class="font-semibold">{{ result.buyer_cnic || '—' }}</dd></div>
+        <div data-print-extra="vue">
+          <dt class="text-gray-500">Father / Husband</dt>
+          <dd class="font-semibold flex flex-wrap items-center gap-2">
+            <select
+              v-model="relationPrefix"
+              class="border rounded-md px-2 py-1 text-sm font-semibold print:border-0 print:p-0 print:bg-transparent"
+              aria-label="Relation"
+            >
+              <option v-for="rel in RELATIONS" :key="rel" :value="rel">{{ rel }}</option>
+            </select>
+            <span>{{ fatherName || '—' }}</span>
+          </dd>
+        </div>
+        <div data-print-extra="vue" class="md:col-span-2">
+          <dt class="text-gray-500">Address</dt>
+          <dd class="font-semibold">{{ buyerAddress || '—' }}</dd>
+        </div>
         <div><dt class="text-gray-500">Chassis</dt><dd class="font-semibold">{{ result.chassis }}</dd></div>
         <div><dt class="text-gray-500">Engine</dt><dd class="font-semibold">{{ result.engine }}</dd></div>
         <div><dt class="text-gray-500">Model</dt><dd class="font-semibold">{{ result.model }}</dd></div>

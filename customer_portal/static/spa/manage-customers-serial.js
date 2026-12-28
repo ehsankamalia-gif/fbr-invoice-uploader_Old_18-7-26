@@ -50,6 +50,23 @@
     return label === 'ID' || label === 'Invoice #' || label === 'Date';
   }
 
+  function looksLikeSerialCell(td) {
+    return /^\d{1,6}$/.test(((td && td.textContent) || '').trim());
+  }
+
+  function rowCells(tr) {
+    return tr.querySelectorAll(':scope > td');
+  }
+
+  function dropDuplicateSerial(tr) {
+    var cells = rowCells(tr);
+    if (cells.length < 2) return;
+    if (!looksLikeSerialCell(cells[0]) || !looksLikeSerialCell(cells[1])) return;
+    if (cells[0].getAttribute('data-cust-sr') === '1') cells[0].remove();
+    else if (cells[1].getAttribute('data-cust-sr') === '1') cells[1].remove();
+    else cells[0].remove();
+  }
+
   function patchTable(table) {
     var headRow = table.querySelector('thead tr');
     var firstTh = headRow && headRow.querySelector('th');
@@ -76,11 +93,14 @@
     for (var r = 0; r < rows.length; r += 1) {
       var tr = rows[r];
       if (tr.querySelector('td[colspan]')) continue;
-      var first = tr.querySelector('td');
+      dropDuplicateSerial(tr);
+      var cells = rowCells(tr);
+      var first = cells[0];
       if (!first) continue;
       n += 1;
       var serial = String(start + n - 1);
-      if (first.getAttribute('data-cust-sr') === '1') {
+      if (first.getAttribute('data-cust-sr') === '1' || looksLikeSerialCell(first)) {
+        first.setAttribute('data-cust-sr', '1');
         if (first.textContent !== serial) first.textContent = serial;
         continue;
       }

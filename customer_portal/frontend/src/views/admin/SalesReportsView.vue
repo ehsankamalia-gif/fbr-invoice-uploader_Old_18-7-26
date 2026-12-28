@@ -82,7 +82,7 @@ onUnmounted(() => window.clearTimeout(searchTimer));
       <input
         v-model="filters.search"
         @input="onSearchInput"
-        placeholder="Invoice, FBR #, buyer, chassis..."
+        placeholder="Invoice, FBR #, buyer, phone, chassis..."
         class="px-3 py-2 border rounded-lg flex-1 min-w-[200px]"
       />
       <select v-model="filters.status" @change="onFilterChange" class="px-3 py-2 border rounded-lg">

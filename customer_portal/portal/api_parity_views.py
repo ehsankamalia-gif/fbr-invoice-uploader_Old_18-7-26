@@ -715,14 +715,19 @@ def sales_reports_view(request):
 
     qs = Invoice.objects.select_related('customer').prefetch_related('items__motorcycle').all()
     if search:
-        qs = qs.filter(
+        match = (
             Q(invoice_number__icontains=search)
             | Q(fbr_invoice_number__icontains=search)
             | Q(customer__name__icontains=search)
+            | Q(customer__phone__icontains=search)
             | Q(items__motorcycle__chassis_number__icontains=search)
             | Q(items__motorcycle__engine_number__icontains=search)
             | Q(items__item_name__icontains=search)
-        ).distinct()
+        )
+        phone_digits = re.sub(r'\D+', '', search)
+        if phone_digits and re.fullmatch(r'[\d\s\-()+]+', search):
+            match |= Q(customer__phone__icontains=phone_digits)
+        qs = qs.filter(match).distinct()
     if status in ('PENDING', 'SYNCED', 'FAILED'):
         qs = qs.filter(sync_status=status)
     # Invoice datetimes are stored as naive Pakistan wall-clock values.
@@ -835,6 +840,8 @@ def print_document_lookup_view(request):
         'datetime': inv.datetime,
         'buyer': inv.customer.name if inv.customer else '',
         'buyer_cnic': inv.customer.cnic if inv.customer else '',
+        'father_name': (inv.customer.father_name if inv.customer else '') or '',
+        'address': (inv.customer.address if inv.customer else '') or '',
         'chassis': bike.chassis_number if bike else chassis,
         'engine': bike.engine_number if bike else '',
         'model': item.item_name or '',
