@@ -501,19 +501,54 @@
     });
   }
 
+  function printButtonsHost() {
+    return document.querySelector('.print-doc-tabs-print');
+  }
+
+  function authorityPrintButton(host) {
+    if (!host) return null;
+    var marked = host.querySelector('[data-print-tab-print-btn="authority"]');
+    if (marked) return marked;
+    var buttons = host.querySelectorAll('button');
+    for (var i = 0; i < buttons.length; i += 1) {
+      if (/Print Authority letter/i.test((buttons[i].textContent || '').replace(/\s+/g, ' '))) return buttons[i];
+    }
+    return buttons.length ? buttons[buttons.length - 1] : null;
+  }
+
   function ensureAuthorityYearToggle() {
+    var host = printButtonsHost();
     var wrap = document.getElementById('honda-authority-preview-wrap');
-    if (!wrap) return;
-    var box = wrap.querySelector('[data-authority-show-year]');
-    if (!box) {
-      var hint = wrap.querySelector('.honda-print-hint');
-      var label = document.createElement('label');
-      label.className = 'honda-print-hint honda-authority-opt print:hidden';
+    var box = document.querySelector('[data-authority-show-year]');
+    var label = box && box.closest('label');
+    if (!host) {
+      if (!wrap) return;
+      if (!box) {
+        var hint = wrap.querySelector('.honda-print-hint');
+        label = document.createElement('label');
+        label.className = 'honda-print-hint honda-authority-opt print:hidden';
+        label.innerHTML = '<input type="checkbox" data-authority-show-year> Show year';
+        if (hint && hint.nextSibling) hint.parentNode.insertBefore(label, hint.nextSibling);
+        else if (hint) hint.parentNode.appendChild(label);
+        else wrap.insertBefore(label, wrap.firstChild);
+        box = label.querySelector('input');
+      }
+      bindAuthorityYearToggle(box);
+      return;
+    }
+    if (!label) {
+      label = document.createElement('label');
+      label.className = 'honda-authority-opt print:hidden';
       label.innerHTML = '<input type="checkbox" data-authority-show-year> Show year';
-      if (hint && hint.nextSibling) hint.parentNode.insertBefore(label, hint.nextSibling);
-      else if (hint) hint.parentNode.appendChild(label);
-      else wrap.insertBefore(label, wrap.firstChild);
       box = label.querySelector('input');
+    } else {
+      label.classList.remove('honda-print-hint');
+      label.classList.add('honda-authority-opt', 'print:hidden');
+    }
+    var authorityBtn = authorityPrintButton(host);
+    if (label.parentNode !== host || (authorityBtn && label.nextElementSibling !== authorityBtn)) {
+      if (authorityBtn) host.insertBefore(label, authorityBtn);
+      else host.appendChild(label);
     }
     bindAuthorityYearToggle(box);
   }
@@ -585,7 +620,18 @@
 
   function ensurePrintTabs() {
     if (!isPrintPage() || !last.invoice_number) return;
-    if (document.querySelector('[data-print-tabs="vue"]')) return;
+    if (document.querySelector('[data-print-tabs="vue"]')) {
+      var vueBar = document.querySelector('[data-print-tabs="vue"] .print-doc-tabs');
+      if (vueBar) {
+        var vueBtns = vueBar.querySelectorAll(':scope > button');
+        var names = ['form', 'invoice', 'authority'];
+        for (var t = 0; t < vueBtns.length && t < names.length; t += 1) {
+          if (!vueBtns[t].getAttribute('data-print-tab')) vueBtns[t].setAttribute('data-print-tab', names[t]);
+        }
+      }
+      ensureAuthorityYearToggle();
+      return;
+    }
     var card = document.querySelector('.print\\:shadow-none');
     if (!card) return;
     var parent = card.parentNode;
@@ -601,6 +647,7 @@
         '<button type="button" data-print-tab="authority">Authority letter</button>',
         '<span class="print-doc-tabs-print">',
         '<button type="button" class="px-4 py-2 border rounded-lg" data-print-tab-print-btn="invoice"><i class="fas fa-print mr-2"></i>Print Honda pad</button>',
+        '<label class="honda-authority-opt print:hidden"><input type="checkbox" data-authority-show-year> Show year</label>',
         '<button type="button" class="px-4 py-2 border rounded-lg" data-print-tab-print-btn="authority"><i class="fas fa-print mr-2"></i>Print Authority letter</button>',
         '</span>',
       ].join('');
@@ -636,6 +683,7 @@
         cardButtons[b].style.display = 'none';
       }
     }
+    ensureAuthorityYearToggle();
     setPrintTab(printTab);
   }
 
@@ -729,7 +777,7 @@
       wrap.id = 'honda-authority-preview-wrap';
       wrap.className = 'honda-print-preview-wrap';
       wrap.setAttribute('data-print-tab-panel', 'authority');
-      wrap.innerHTML = '<p class="honda-print-hint">Authority letter pad. Layout is locked so fields cannot be dragged by accident. Unlock layout to reposition, then lock again. Year is optional. Click a value for size, color, and font. Then print (A4, 100%, no margins).</p><label class="honda-print-hint honda-authority-opt print:hidden"><input type="checkbox" data-authority-show-year> Show year</label><div id="honda-authority-print"></div>';
+      wrap.innerHTML = '<p class="honda-print-hint">Authority letter pad. Layout is locked so fields cannot be dragged by accident. Unlock layout to reposition, then lock again. Year is optional. Click a value for size, color, and font. Then print (A4, 100%, no margins).</p><div id="honda-authority-print"></div>';
       var invoiceWrap = document.getElementById('honda-print-preview-wrap');
       if (invoiceWrap && invoiceWrap.parentNode) invoiceWrap.parentNode.appendChild(wrap);
       else document.body.appendChild(wrap);
@@ -748,7 +796,7 @@
       '<span class="hp-value" data-hp-key="nameBot">' + esc(name) + '</span>',
       '<span class="hp-value hp-wrap" data-hp-key="addrBot">' + esc(clean(last.address)) + '</span>',
     ].join('');
-    bindAuthorityYearToggle(wrap.querySelector('[data-authority-show-year]'));
+    ensureAuthorityYearToggle();
     applyAuthorityYear();
     applyNameAddressDir();
     ensureAuthorityButton();

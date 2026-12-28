@@ -41,8 +41,25 @@
 .print-doc-tabs-print {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
   margin-left: auto;
+}
+.print-doc-tabs-print .honda-authority-opt {
+  display: none;
+  height: 38px;
+  padding: 0 12px;
+  margin: 0;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #fff;
+  color: #0f172a;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.print-doc-tabs:has([data-print-tab="authority"].is-on) .print-doc-tabs-print .honda-authority-opt {
+  display: inline-flex;
 }
 [data-print-tab-panel] { display: none; }
 [data-print-tab-panel].is-on { display: block; }

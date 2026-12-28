@@ -336,13 +336,17 @@ onBeforeUnmount(() => {
 
     <div v-if="result" data-print-tabs="vue">
       <div class="print-doc-tabs print:hidden">
-        <button type="button" :class="{ 'is-on': printTab === 'form' }" @click="setPrintTab('form')">Form</button>
-        <button type="button" :class="{ 'is-on': printTab === 'invoice' }" @click="setPrintTab('invoice')">Invoice</button>
-        <button type="button" :class="{ 'is-on': printTab === 'authority' }" @click="setPrintTab('authority')">Authority letter</button>
+        <button type="button" data-print-tab="form" :class="{ 'is-on': printTab === 'form' }" @click="setPrintTab('form')">Form</button>
+        <button type="button" data-print-tab="invoice" :class="{ 'is-on': printTab === 'invoice' }" @click="setPrintTab('invoice')">Invoice</button>
+        <button type="button" data-print-tab="authority" :class="{ 'is-on': printTab === 'authority' }" @click="setPrintTab('authority')">Authority letter</button>
         <span class="print-doc-tabs-print">
           <button type="button" class="px-4 py-2 border rounded-lg" title="Print onto Honda invoice pad" @click="printPage('invoice')">
             <i class="fas fa-print mr-2"></i>Print Honda pad
           </button>
+          <label v-show="printTab === 'authority'" class="honda-authority-opt print:hidden">
+            <input type="checkbox" data-authority-show-year v-model="showAuthorityYear">
+            Show year
+          </label>
           <button type="button" class="px-4 py-2 border rounded-lg" title="Print onto Honda authority letter" @click="printPage('authority')">
             <i class="fas fa-print mr-2"></i>Print Authority letter
           </button>
@@ -485,10 +489,6 @@ onBeforeUnmount(() => {
       <p class="honda-print-hint print:hidden">
         Authority letter pad. Layout is locked so fields cannot be dragged by accident. Unlock layout to reposition, then lock again. Highlight part of the name or address to change only that text’s size or color. Year is optional. Then print (A4, 100%, no margins).
       </p>
-      <label class="honda-print-hint honda-authority-opt print:hidden">
-        <input type="checkbox" data-authority-show-year v-model="showAuthorityYear">
-        Show year
-      </label>
       <div id="honda-authority-print">
         <span class="hp-value" data-hp-key="dateTop">{{ printDate }}</span>
         <span class="hp-value" :class="{ 'hp-off': !showAuthorityYear }" data-hp-key="yearTop">{{ printYear }}</span>
