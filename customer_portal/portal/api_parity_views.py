@@ -935,6 +935,7 @@ def _honda_layout_path(filename='honda_invoice_positions.json'):
 
 _HONDA_FONT_FAMILIES = {
     'Arial, Helvetica, sans-serif',
+    '"Jameel Noori Nastaleeq", serif',
     'Calibri, Arial, sans-serif',
     'Times New Roman, Times, serif',
     'Georgia, serif',
@@ -995,6 +996,18 @@ def _pad_layout_view(request, filename):
         deco = value.get('textDecoration')
         if deco in ('underline', 'none'):
             entry['textDecoration'] = deco
+        try:
+            width_mm = float(value.get('widthMm'))
+            if 12 <= width_mm <= 45:
+                entry['widthMm'] = round(width_mm, 1)
+        except (TypeError, ValueError):
+            pass
+        html = value.get('richHtml')
+        if isinstance(html, str) and len(html) <= 20000:
+            entry['richHtml'] = html
+        text = value.get('richText')
+        if isinstance(text, str) and len(text) <= 2000:
+            entry['richText'] = text
         if entry:
             cleaned[key] = entry
     path.write_text(json.dumps(cleaned, indent=2), encoding='utf-8')

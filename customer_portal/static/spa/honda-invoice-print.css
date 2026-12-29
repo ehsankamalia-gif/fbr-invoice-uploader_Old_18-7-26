@@ -245,6 +245,9 @@ input[dir="rtl"][data-address-shortcode] {
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
   overflow: hidden;
 }
+#honda-authority-print {
+  height: 11.7in;
+}
 #honda-invoice-print .hp-value,
 #honda-authority-print .hp-value {
   position: absolute;
@@ -257,6 +260,7 @@ input[dir="rtl"][data-address-shortcode] {
   user-select: none;
   -webkit-user-select: none;
   touch-action: none;
+  text-transform: uppercase;
   -webkit-print-color-adjust: exact;
   print-color-adjust: exact;
 }
@@ -443,7 +447,6 @@ input[dir="rtl"][data-address-shortcode] {
 .honda-authority-opt input { margin: 0; }
 
 @media print {
-  @page { size: A4 portrait; margin: 0; }
   html, body {
     margin: 0 !important;
     padding: 0 !important;
@@ -468,6 +471,9 @@ input[dir="rtl"][data-address-shortcode] {
     background: transparent !important;
     transform: none !important;
   }
+  #honda-authority-print {
+    height: 11.7in !important;
+  }
   body[data-print-sheet="authority"] #honda-invoice-print { display: none !important; }
   body:not([data-print-sheet="authority"]) #honda-authority-print { display: none !important; }
   #honda-invoice-print .hp-chrome,
@@ -482,6 +488,7 @@ input[dir="rtl"][data-address-shortcode] {
   #honda-authority-print .hp-value {
     cursor: default !important;
     outline: none !important;
+    text-transform: uppercase !important;
   }
   #honda-invoice-print .hp-name,
   #honda-invoice-print .hp-addr,

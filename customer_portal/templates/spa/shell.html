@@ -10,6 +10,12 @@
     <link rel="stylesheet" href="{% static 'spa/app.css' %}?v={{ spa_build_version }}">
     <link rel="stylesheet" href="{% static 'spa/sidebar-theme.css' %}?v={{ spa_build_version }}">
     <link rel="stylesheet" href="{% static 'spa/honda-invoice-print.css' %}?v={{ spa_build_version }}">
+    <style id="honda-print-page-invoice" media="print">
+      @page { size: A4 portrait; margin: 0; }
+    </style>
+    <style id="honda-print-page-authority" media="not all">
+      @page { size: 210mm 11.7in; margin: 0; }
+    </style>
     <style>
       /* Keep the chassis suggestion list from being clipped by the product card. */
       .product-payment-section,

@@ -123,9 +123,22 @@
       };
     }
 
+    function uppercaseTextNodes(el) {
+      if (!el) return;
+      var walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null);
+      var node;
+      while ((node = walk.nextNode())) {
+        var t = node.nodeValue;
+        if (!t) continue;
+        var up = t.toUpperCase();
+        if (up !== t) node.nodeValue = up;
+      }
+    }
+
     function saveRichHtml(el) {
       var key = el && el.getAttribute('data-hp-key');
       if (!key || !isNameAddrKey(key)) return;
+      uppercaseTextNodes(el);
       var hasRun = !!el.querySelector('.hp-run');
       patchField(key, {
         richHtml: hasRun ? el.innerHTML : '',
@@ -334,7 +347,8 @@
         }
         return;
       }
-      if (typeof pos.fontSize === 'number') el.style.fontSize = pos.fontSize + 'pt';
+      var size = typeof pos.fontSize === 'number' ? pos.fontSize : defaultFontSize(el);
+      el.style.fontSize = size + 'pt';
       if (pos.color) el.style.color = pos.color;
       if (isUrduNameAddr(el) && isDefaultFamily(pos.fontFamily)) {
         el.style.fontFamily = URDU_FONT;
@@ -352,8 +366,7 @@
       var nodes = sheet.querySelectorAll('[data-hp-key]');
       for (var i = 0; i < nodes.length; i += 1) {
         var key = nodes[i].getAttribute('data-hp-key');
-        var pos = positions[key];
-        if (!pos) continue;
+        var pos = positions[key] || {};
         if (isCenterKey(key)) {
           nodes[i].style.left = '0mm';
           nodes[i].style.width = '210mm';
@@ -363,8 +376,11 @@
         }
         if (typeof pos.top === 'number') nodes[i].style.top = pos.top + 'mm';
         applyStyle(nodes[i], pos);
-        if (isNameAddrKey(key) && pos.richHtml && String(nodes[i].textContent || '').trim() === String(pos.richText || '').trim()) {
+        if (isNameAddrKey(key) && pos.richHtml && String(nodes[i].textContent || '').trim().toUpperCase() === String(pos.richText || '').trim().toUpperCase()) {
           nodes[i].innerHTML = pos.richHtml;
+          uppercaseTextNodes(nodes[i]);
+        } else {
+          uppercaseTextNodes(nodes[i]);
         }
       }
     }

@@ -20,6 +20,120 @@
     return /print-document/i.test(location.pathname || '');
   }
 
+  function ensurePrintPageStyles() {
+    var inv = document.getElementById('honda-print-page-invoice');
+    var auth = document.getElementById('honda-print-page-authority');
+    if (!inv) {
+      inv = document.createElement('style');
+      inv.id = 'honda-print-page-invoice';
+      inv.textContent = '@page{size:A4 portrait;margin:0;}';
+      document.head.appendChild(inv);
+    }
+    if (!auth) {
+      auth = document.createElement('style');
+      auth.id = 'honda-print-page-authority';
+      auth.textContent = '@page{size:210mm 11.7in;margin:0;}';
+      document.head.appendChild(auth);
+    }
+    return { inv: inv, auth: auth };
+  }
+
+  function applyPrintPaperSize(sheet) {
+    var styles = ensurePrintPageStyles();
+    if (sheet === 'authority') {
+      styles.inv.setAttribute('media', 'not all');
+      styles.auth.setAttribute('media', 'print');
+    } else {
+      styles.auth.setAttribute('media', 'not all');
+      styles.inv.setAttribute('media', 'print');
+    }
+  }
+
+  function currentPrintSheet() {
+    var attr = document.body.getAttribute('data-print-sheet');
+    if (attr === 'authority' || attr === 'invoice') return attr;
+    var on = document.querySelector('[data-print-tab].is-on, .print-doc-tabs > button.is-on');
+    if (on && /authority/i.test((on.getAttribute('data-print-tab') || on.textContent || ''))) return 'authority';
+    return 'invoice';
+  }
+
+  function printAuthorityCustomPage(origPrint) {
+    var sheet = document.getElementById('honda-authority-print');
+    if (!sheet) {
+      applyPrintPaperSize('authority');
+      window.setTimeout(origPrint, 80);
+      return;
+    }
+    applyPrintPaperSize('authority');
+    var old = document.getElementById('honda-authority-print-frame');
+    if (old) old.remove();
+    var iframe = document.createElement('iframe');
+    iframe.id = 'honda-authority-print-frame';
+    iframe.setAttribute('title', 'Authority letter');
+    iframe.style.cssText = 'position:fixed;left:-12000px;top:0;width:210mm;height:11.7in;border:0;';
+    document.body.appendChild(iframe);
+    var cssLink = document.querySelector('link[href*="honda-invoice-print"]');
+    var cssHref = cssLink ? cssLink.getAttribute('href') : '/static/spa/honda-invoice-print.css';
+    var doc = iframe.contentDocument;
+    doc.open();
+    doc.write(
+      '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Authority letter</title>' +
+      '<link rel="stylesheet" href="' + cssHref + '">' +
+      '<style>@page{size:210mm 11.7in;margin:0;}' +
+      'html,body{margin:0;padding:0;background:#fff;}' +
+      '#honda-authority-print{position:absolute;left:0;top:0;width:210mm;height:11.7in;margin:0;box-shadow:none;overflow:visible;background:transparent;}' +
+      '#honda-authority-print .hp-value{text-transform:uppercase!important;}' +
+      '#honda-authority-print .hp-value.hp-off,#honda-authority-print .hp-value.hp-off *{display:none!important;visibility:hidden!important;}' +
+      '</style></head><body data-print-sheet="authority"></body></html>'
+    );
+    doc.close();
+    function cleanup() {
+      window.setTimeout(function () {
+        if (iframe.parentNode) iframe.remove();
+        applyPrintPaperSize('invoice');
+      }, 400);
+    }
+    function runPrint() {
+      try {
+        iframe.contentWindow.addEventListener('afterprint', cleanup);
+      } catch (err) { /* ignore */ }
+      iframe.contentWindow.focus();
+      iframe.contentWindow.print();
+      window.setTimeout(cleanup, 120000);
+    }
+    function go() {
+      doc.body.innerHTML = '';
+      doc.body.appendChild(sheet.cloneNode(true));
+      if (doc.fonts && doc.fonts.ready) {
+        doc.fonts.ready.then(function () { window.setTimeout(runPrint, 50); }).catch(runPrint);
+      } else {
+        window.setTimeout(runPrint, 200);
+      }
+    }
+    window.setTimeout(go, 80);
+  }
+
+  function bindPrintPaperSize() {
+    if (!isPrintPage() || window.__hondaPrintPaperBound) return;
+    window.__hondaPrintPaperBound = true;
+    ensurePrintPageStyles();
+    applyPrintPaperSize('invoice');
+    var origPrint = window.print.bind(window);
+    window.print = function () {
+      var sheet = currentPrintSheet();
+      document.body.setAttribute('data-print-sheet', sheet);
+      if (sheet === 'authority') {
+        printAuthorityCustomPage(origPrint);
+        return;
+      }
+      applyPrintPaperSize('invoice');
+      origPrint();
+    };
+    window.addEventListener('afterprint', function () {
+      applyPrintPaperSize('invoice');
+    });
+  }
+
   function isLookupUrl(url) {
     var s = String(url || '');
     return s.indexOf('print-document') !== -1 && s.indexOf('/chassis') === -1;
@@ -67,6 +181,7 @@
 
   function applyUrduFont(el, urdu) {
     if (!el) return;
+    var keepSize = el.style.fontSize;
     var fam = String(el.style.fontFamily || '').replace(/['"]/g, '').toLowerCase();
     var isJameel = fam.indexOf('jameel noori nastaleeq') !== -1;
     var isDefault = !fam || fam.indexOf('arial') === 0;
@@ -75,6 +190,7 @@
     } else if (isJameel) {
       el.style.fontFamily = '';
     }
+    if (keepSize) el.style.fontSize = keepSize;
   }
 
   function applyNameAddressDir() {
@@ -98,6 +214,8 @@
       setDir(node, urdu);
       applyUrduFont(node, urdu);
     });
+    window.dispatchEvent(new CustomEvent('honda-sheet-ready'));
+    window.dispatchEvent(new CustomEvent('honda-authority-ready'));
   }
 
   function parseBody(raw) {
@@ -251,10 +369,27 @@
     ensureInput(yearDd, 'data-print-year', 'year', false);
   }
 
+  function uppercaseTextNodes(el) {
+    if (!el) return;
+    var walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null);
+    var node;
+    while ((node = walk.nextNode())) {
+      var t = node.nodeValue;
+      if (!t) continue;
+      var up = t.toUpperCase();
+      if (up !== t) node.nodeValue = up;
+    }
+  }
+
   function setPadPlain(el, next) {
     if (!el) return;
-    var want = String(next == null ? '' : next);
-    if ((el.textContent || '').trim() === want.trim()) return;
+    if (el.classList && (el.classList.contains('hp-qr') || el.classList.contains('hp-fbr-logo'))) return;
+    var want = String(next == null ? '' : next).toUpperCase();
+    var have = String(el.textContent || '');
+    if (have.trim().toUpperCase() === want.trim()) {
+      uppercaseTextNodes(el);
+      return;
+    }
     el.textContent = want;
   }
 
@@ -269,25 +404,26 @@
       sheet.insertBefore(logo, sheet.firstChild);
       window.dispatchEvent(new CustomEvent('honda-sheet-ready'));
     }
-    var nameEl = sheet.querySelector('[data-hp-key="name"]');
-    var addrEl = sheet.querySelector('[data-hp-key="addr"]');
-    var dateEl = sheet.querySelector('[data-hp-key="date"]');
-    setPadPlain(nameEl, buyerLine() === '—' ? '' : buyerLine());
-    setPadPlain(addrEl, clean(last.address));
-    if (dateEl) dateEl.textContent = clean(last.date) || fmtDate(last.datetime);
-    var yearEl = sheet.querySelector('[data-hp-key="model"]');
-    if (yearEl) yearEl.textContent = clean(last.year);
     var amts = invoiceAmounts();
-    var amountMap = {
+    var invMap = {
+      name: buyerLine() === '—' ? '' : buyerLine(),
+      addr: clean(last.address),
+      date: clean(last.date) || fmtDate(last.datetime),
+      model: clean(last.year),
+      engine: clean(last.engine),
+      chassis: clean(last.chassis),
+      color: clean(last.color),
+      moto: motorcycleShort(last.model, last.color),
+      fbr: clean(last.fbr),
+      no: last.invoice_number,
       excl: money(amts.sale),
       st: money(amts.tax),
       nev: money(amts.nev),
       incl: money(amts.incl),
       totIncl: money(amts.incl),
     };
-    Object.keys(amountMap).forEach(function (key) {
-      var node = sheet.querySelector('[data-hp-key="' + key + '"]');
-      if (node) node.textContent = amountMap[key];
+    Object.keys(invMap).forEach(function (key) {
+      setPadPlain(sheet.querySelector('[data-hp-key="' + key + '"]'), invMap[key]);
     });
     var al = document.getElementById('honda-authority-print');
     if (al) {
@@ -308,11 +444,7 @@
       Object.keys(map).forEach(function (key) {
         var node = al.querySelector('[data-hp-key="' + key + '"]');
         if (!node) return;
-        if (key === 'nameTop' || key === 'nameBot' || key === 'addrTop' || key === 'addrBot') {
-          setPadPlain(node, clean(map[key]));
-        } else {
-          node.textContent = clean(map[key]);
-        }
+        setPadPlain(node, clean(map[key]));
       });
       applyAuthorityYear();
     }
@@ -628,6 +760,35 @@
     }
   }
 
+  function fixPadStyleHints() {
+    function patch(sel, next) {
+      var el = document.querySelector(sel);
+      if (!el) return;
+      var text = el.textContent || '';
+      if (/those styles stay until you change them/i.test(text)) return;
+      el.textContent = next;
+    }
+    patch(
+      '#honda-print-preview-wrap > p.honda-print-hint',
+      'Edit name, father, address, or date above if needed. Layout is locked so fields cannot be dragged by accident. Unlock layout to reposition, then lock again. Click any pad value to set size, color, and font; those styles stay until you change them. Highlight part of the name or address to style only that text. Then print (A4, 100%, no margins).'
+    );
+    patch(
+      '#honda-authority-preview-wrap > p.honda-print-hint',
+      'Authority letter pad. Layout is locked so fields cannot be dragged by accident. Unlock layout to reposition, then lock again. Click any pad value to set size, color, and font; those styles stay until you change them. Highlight part of the name or address to style only that text. Year is optional. Then print (210 mm × 11.7 in, 100%, no margins).'
+    );
+  }
+
+  function fixAuthorityPrintHint() {
+    var wrap = document.getElementById('honda-authority-preview-wrap');
+    if (!wrap) return;
+    var hints = wrap.querySelectorAll('p.honda-print-hint');
+    for (var i = 0; i < hints.length; i += 1) {
+      var text = hints[i].textContent || '';
+      if (!/A4/i.test(text)) continue;
+      hints[i].textContent = text.replace(/\(A4,\s*100%,\s*no margins\)/ig, '(210 mm × 11.7 in, 100%, no margins)');
+    }
+  }
+
   function ensurePrintTabs() {
     if (!isPrintPage() || !last.invoice_number) return;
     if (document.querySelector('[data-print-tabs="vue"]')) {
@@ -641,6 +802,8 @@
       }
       relabelInvoicePrintButton();
       ensureAuthorityYearToggle();
+      fixAuthorityPrintHint();
+      fixPadStyleHints();
       return;
     }
     var card = document.querySelector('.print\\:shadow-none');
@@ -695,6 +858,8 @@
       }
     }
     ensureAuthorityYearToggle();
+    fixAuthorityPrintHint();
+    fixPadStyleHints();
     setPrintTab(printTab);
   }
 
@@ -710,7 +875,7 @@
       wrap.id = 'honda-print-preview-wrap';
       wrap.className = 'honda-print-preview-wrap';
       wrap.setAttribute('data-print-tab-panel', 'invoice');
-      wrap.innerHTML = '<p class="honda-print-hint">Edit name, father, address, or date above if needed. Layout is locked so fields cannot be dragged by accident. Unlock layout to reposition, then lock again. Click a pad value to change size, color, and font. Then print (A4, 100%, no margins).</p><div id="honda-invoice-print"></div>';
+      wrap.innerHTML = '<p class="honda-print-hint">Edit name, father, address, or date above if needed. Layout is locked so fields cannot be dragged by accident. Unlock layout to reposition, then lock again. Click any pad value to set size, color, and font; those styles stay until you change them. Then print (A4, 100%, no margins).</p><div id="honda-invoice-print"></div>';
       var card = document.querySelector('.print\\:shadow-none');
       if (card && card.parentNode) card.parentNode.appendChild(wrap);
       else document.body.appendChild(wrap);
@@ -788,7 +953,7 @@
       wrap.id = 'honda-authority-preview-wrap';
       wrap.className = 'honda-print-preview-wrap';
       wrap.setAttribute('data-print-tab-panel', 'authority');
-      wrap.innerHTML = '<p class="honda-print-hint">Authority letter pad. Layout is locked so fields cannot be dragged by accident. Unlock layout to reposition, then lock again. Year is optional. Click a value for size, color, and font. Then print (A4, 100%, no margins).</p><div id="honda-authority-print"></div>';
+      wrap.innerHTML = '<p class="honda-print-hint">Authority letter pad. Layout is locked so fields cannot be dragged by accident. Unlock layout to reposition, then lock again. Click any pad value to set size, color, and font; those styles stay until you change them. Year is optional. Then print (210 mm × 11.7 in, 100%, no margins).</p><div id="honda-authority-print"></div>';
       var invoiceWrap = document.getElementById('honda-print-preview-wrap');
       if (invoiceWrap && invoiceWrap.parentNode) invoiceWrap.parentNode.appendChild(wrap);
       else document.body.appendChild(wrap);
@@ -888,6 +1053,7 @@
     updatePadFields();
   }, true);
 
+  bindPrintPaperSize();
   loadShortcodes();
 
   if (!XMLHttpRequest.prototype.open.__printDocPatched) {
