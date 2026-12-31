@@ -92,6 +92,7 @@ const defaultMainItems = [
       { perm: 'view_invoices', label: 'All Invoices', icon: 'fas fa-file-invoice', routeName: 'admin-invoices' },
       { perm: 'view_sales_reports', label: 'Sales Reports', icon: 'fas fa-chart-line', routeName: 'admin-sales-reports' },
       { perm: 'view_print_document', label: 'Print Document', icon: 'fas fa-print', routeName: 'admin-print-document' },
+      { perms: ['view_print_document', 'view_sales'], label: 'Authority Letter Requests', icon: 'fas fa-file-signature', routeName: 'admin-authority-letter-requests' },
       { perm: 'manage_customers', label: 'Manage Customers', icon: 'fas fa-address-book', routeName: 'admin-manage-customers' },
     ],
   },
@@ -99,6 +100,7 @@ const defaultMainItems = [
     type: 'group', label: 'Credit Sales', icon: 'fas fa-hand-holding-usd', openKey: 'credit',
     children: [
       { perms: ['manage_finance_sales', 'view_sales'], label: 'New Credit Sale', icon: 'fas fa-plus-circle', routeName: 'admin-credit-sale-entry' },
+      { perms: ['manage_finance_sales', 'view_sales'], label: 'Credit Sale Returns', icon: 'fas fa-undo', routeName: 'admin-credit-sale-returns' },
       { perm: 'view_sales', label: 'Credit Sales List', icon: 'fas fa-shopping-cart', routeName: 'admin-sales' },
       { perm: 'view_payments', label: 'Payments', icon: 'fas fa-credit-card', routeName: 'admin-payments' },
       { perms: ['view_customers', 'view_customer_summary'], label: 'Customers', icon: 'fas fa-users', routeName: 'admin-customers' },
@@ -159,7 +161,7 @@ const defaultMainItems = [
 ];
 
 // Bump when default menu grouping changes so saved drag order does not hide the update.
-const ORDER_KEY = 'admin_sidebar_order_v12';
+const ORDER_KEY = 'admin_sidebar_order_v15';
 
 function readOrder() {
   try {

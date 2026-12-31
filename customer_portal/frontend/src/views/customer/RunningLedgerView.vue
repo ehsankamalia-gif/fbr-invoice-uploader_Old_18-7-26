@@ -6,7 +6,6 @@ import LoadingSpinner from '../../components/ui/LoadingSpinner.vue';
 const loading = ref(true);
 const error = ref('');
 const entries = ref([]);
-const totalPaid = ref(0);
 
 function fmt(n) {
   return Number(n || 0).toFixed(2);
@@ -20,7 +19,6 @@ onMounted(async () => {
   try {
     const data = await getRunningLedger();
     entries.value = data.ledger_with_balance || [];
-    totalPaid.value = data.total_paid || 0;
   } catch (e) {
     error.value = e.response?.data?.detail || 'Could not load your ledger.';
   } finally {
@@ -77,13 +75,6 @@ onMounted(async () => {
               </td>
             </tr>
           </tbody>
-          <tfoot class="bg-gray-50 border-t-2 border-gray-200">
-            <tr>
-              <td colspan="4" class="py-4 px-6 text-right text-lg font-bold text-gray-800">Total Paid:</td>
-              <td class="py-4 px-6 text-lg font-bold text-green-600">Rs. {{ fmt(totalPaid) }}</td>
-              <td></td>
-            </tr>
-          </tfoot>
         </table>
       </div>
     </div>

@@ -527,6 +527,72 @@ class BuyerLedger(models.Model):
         return f"{self.id} - {self.customer.name}"
 
 
+class CreditSaleReturn(models.Model):
+    """Portal-managed credit-sale returns. Does not change desktop table schemas."""
+
+    OLD = 'old'
+    FINANCE = 'finance'
+    KIND_CHOICES = [
+        (OLD, 'Old Running Credit'),
+        (FINANCE, 'Finance'),
+    ]
+
+    kind = models.CharField(max_length=20, choices=KIND_CHOICES)
+    sale_id = models.IntegerField()
+    sale_label = models.CharField(max_length=50, blank=True, default='')
+    customer_id = models.IntegerField()
+    customer_name = models.CharField(max_length=100)
+    chassis_number = models.CharField(max_length=50, unique=True)
+    model = models.CharField(max_length=50, blank=True, default='')
+    color = models.CharField(max_length=30, blank=True, default='')
+    credit_price = models.FloatField(default=0.0)
+    remaining_reversed = models.FloatField(default=0.0)
+    amount_paid = models.FloatField(default=0.0)
+    reason = models.CharField(max_length=255, blank=True, default='')
+    return_date = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    created_by_id = models.IntegerField(null=True, blank=True)
+
+    class Meta:
+        db_table = 'portal_credit_sale_returns'
+        ordering = ['-return_date', '-id']
+
+    def __str__(self):
+        return f"Return {self.chassis_number} ({self.kind})"
+
+
+class AuthorityLetterRequest(models.Model):
+    """Customer requests an authority letter for a credit motorcycle."""
+
+    PENDING = 'PENDING'
+    ISSUED = 'ISSUED'
+    STATUS_CHOICES = [
+        (PENDING, 'Pending'),
+        (ISSUED, 'Issued'),
+    ]
+
+    customer_id = models.IntegerField()
+    customer_account_name = models.CharField(max_length=100)
+    chassis_number = models.CharField(max_length=50)
+    engine_number = models.CharField(max_length=50)
+    name = models.CharField(max_length=150)
+    father_name = models.CharField(max_length=150)
+    address = models.CharField(max_length=255)
+    phone = models.CharField(max_length=20, blank=True, default='')
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=PENDING)
+    created_at = models.DateTimeField(auto_now_add=True)
+    seen_at = models.DateTimeField(null=True, blank=True)
+    issued_at = models.DateTimeField(null=True, blank=True)
+    issued_by_id = models.IntegerField(null=True, blank=True)
+
+    class Meta:
+        db_table = 'portal_authority_letter_requests'
+        ordering = ['-created_at', '-id']
+
+    def __str__(self):
+        return f"Authority letter {self.chassis_number} ({self.status})"
+
+
 class SpareLedgerTransaction(models.Model):
     CREDIT = 'CREDIT'
     DEBIT = 'DEBIT'

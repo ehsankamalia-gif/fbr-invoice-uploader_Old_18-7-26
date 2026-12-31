@@ -30,11 +30,13 @@ function toggleCollapsed() {
 
 const defaultNavItems = [
   { name: 'customer-dashboard', label: 'Dashboard', icon: 'fas fa-home' },
+  { name: 'customer-motorcycles', label: 'My Motorcycles', icon: 'fas fa-motorcycle' },
+  { name: 'customer-authority-letter', label: 'Authority Letter', icon: 'fas fa-file-signature' },
   { name: 'customer-payments', label: 'Payment History', icon: 'fas fa-credit-card' },
   { name: 'customer-running-ledger', label: 'Running Ledger', icon: 'fas fa-book' },
   { name: 'customer-profile', label: 'My Profile', icon: 'fas fa-user' },
 ];
-const ORDER_KEY = 'customer_sidebar_order';
+const ORDER_KEY = 'customer_sidebar_order_v2';
 let savedKeys = null;
 try {
   savedKeys = JSON.parse(localStorage.getItem(ORDER_KEY) || 'null');

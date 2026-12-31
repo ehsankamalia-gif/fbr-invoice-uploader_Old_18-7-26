@@ -14,7 +14,7 @@
       @page { size: A4 portrait; margin: 0; }
     </style>
     <style id="honda-print-page-authority" media="not all">
-      @page { size: 210mm 11.7in; margin: 0; }
+      @page { size: 210mm 297.18mm; margin: 0; }
     </style>
     <style>
       /* Keep the chassis suggestion list from being clipped by the product card. */
@@ -40,12 +40,17 @@
     <script src="{% static 'spa/invoice-receipt-float.js' %}?v={{ spa_build_version }}"></script>
     <script src="{% static 'spa/invoice-confirm.js' %}?v={{ spa_build_version }}"></script>
     <script src="{% static 'spa/print-document-extra.js' %}?v={{ spa_build_version }}"></script>
+    <script src="{% static 'spa/customer-motorcycles.js' %}?v={{ spa_build_version }}"></script>
+    <script src="{% static 'spa/customer-running-ledger.js' %}?v={{ spa_build_version }}"></script>
+    <script src="{% static 'spa/customer-authority-letter.js' %}?v={{ spa_build_version }}"></script>
+    <script src="{% static 'spa/admin-authority-letter-requests.js' %}?v={{ spa_build_version }}"></script>
     <script src="{% static 'spa/honda-invoice-drag.js' %}?v={{ spa_build_version }}"></script>
     <script src="{% static 'spa/invoice-entry-helpers.js' %}?v={{ spa_build_version }}"></script>
     <script src="{% static 'spa/invoice-validation-tune.js' %}?v={{ spa_build_version }}"></script>
     <script src="{% static 'spa/manage-customers-serial.js' %}?v={{ spa_build_version }}"></script>
     <script src="{% static 'spa/credit-sale-chassis-filter.js' %}?v={{ spa_build_version }}"></script>
     <script src="{% static 'spa/spare-entry.js' %}?v={{ spa_build_version }}"></script>
+    <script src="{% static 'spa/credit-sale-returns.js' %}?v={{ spa_build_version }}"></script>
     <script src="{% static 'spa/inventory-import-summary.js' %}?v={{ spa_build_version }}"></script>
 </body>
 </html>

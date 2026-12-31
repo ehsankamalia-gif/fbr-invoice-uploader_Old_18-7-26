@@ -11,6 +11,7 @@
     invoice_number: '', datetime: '', date: '', chassis: '', engine: '', model: '',
     sale_value: '', tax: '', further_tax: '', total: '',
     fbr: '', qr: '', serial: '', dealer: '',
+    authority_request_id: '',
   };
   var relation = 'S/O';
   var painting = false;
@@ -19,6 +20,14 @@
   function isPrintPage() {
     return /print-document/i.test(location.pathname || '');
   }
+
+  function hasPrintRecord() {
+    return !!(last.chassis || last.invoice_number || last.buyer || last.father);
+  }
+
+  /* 210 mm × 11.7 in. Use millimetres only — mixed 210mm 11.7in makes Chrome emit a short second page. */
+  var AUTH_PAGE_SIZE = '@page{size:210mm 297.18mm;margin:0;}';
+  var INV_PAGE_SIZE = '@page{size:A4 portrait;margin:0;}';
 
   function ensurePrintPageStyles() {
     var inv = document.getElementById('honda-print-page-invoice');
@@ -32,8 +41,10 @@
     if (!auth) {
       auth = document.createElement('style');
       auth.id = 'honda-print-page-authority';
-      auth.textContent = '@page{size:210mm 11.7in;margin:0;}';
+      auth.textContent = AUTH_PAGE_SIZE;
       document.head.appendChild(auth);
+    } else if ((auth.textContent || '').indexOf('11.7in') !== -1) {
+      auth.textContent = AUTH_PAGE_SIZE;
     }
     return { inv: inv, auth: auth };
   }
@@ -43,6 +54,9 @@
     if (sheet === 'authority') {
       styles.inv.setAttribute('media', 'not all');
       styles.auth.setAttribute('media', 'print');
+    } else if (sheet === 'none') {
+      styles.inv.setAttribute('media', 'not all');
+      styles.auth.setAttribute('media', 'not all');
     } else {
       styles.auth.setAttribute('media', 'not all');
       styles.inv.setAttribute('media', 'print');
@@ -57,60 +71,334 @@
     return 'invoice';
   }
 
-  function printAuthorityCustomPage(origPrint) {
-    var sheet = document.getElementById('honda-authority-print');
-    if (!sheet) {
-      applyPrintPaperSize('authority');
-      window.setTimeout(origPrint, 80);
-      return;
-    }
-    applyPrintPaperSize('authority');
-    var old = document.getElementById('honda-authority-print-frame');
-    if (old) old.remove();
-    var iframe = document.createElement('iframe');
-    iframe.id = 'honda-authority-print-frame';
-    iframe.setAttribute('title', 'Authority letter');
-    iframe.style.cssText = 'position:fixed;left:-12000px;top:0;width:210mm;height:11.7in;border:0;';
-    document.body.appendChild(iframe);
+  function authorityCssHref() {
     var cssLink = document.querySelector('link[href*="honda-invoice-print"]');
-    var cssHref = cssLink ? cssLink.getAttribute('href') : '/static/spa/honda-invoice-print.css';
-    var doc = iframe.contentDocument;
+    return cssLink ? cssLink.href : '/static/spa/honda-invoice-print.css';
+  }
+
+  function authorityPrintCss() {
+    return AUTH_PAGE_SIZE +
+      'html,body{margin:0;padding:0;width:210mm;height:297.18mm;background:#fff;overflow:hidden;}' +
+      '#honda-authority-print{position:absolute;left:0;top:0;width:210mm;height:297.18mm;margin:0;box-shadow:none;overflow:hidden;background:transparent;}' +
+      '#honda-authority-print .hp-chrome{display:none!important;}' +
+      '#honda-authority-print .hp-value{position:absolute;text-transform:uppercase!important;}' +
+      '#honda-authority-print .hp-value.hp-off,#honda-authority-print .hp-value.hp-off *{display:none!important;visibility:hidden!important;}' +
+      '#hp-print-probe{position:absolute;left:0;top:0;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none;}' +
+      '@media print{#hp-print-probe{animation:hp-print-probe .01s linear forwards;}}' +
+      '@keyframes hp-print-probe{0%{transform:translateX(0)}100%{transform:translateX(1px)}}';
+  }
+
+  function cloneAuthoritySheet(sheet, doc) {
+    var clone = doc.importNode(sheet.cloneNode(true), true);
+    var src = sheet.querySelectorAll('.hp-value');
+    var dst = clone.querySelectorAll('.hp-value');
+    var i;
+    for (i = 0; i < src.length && i < dst.length; i += 1) {
+      var cs = window.getComputedStyle(src[i]);
+      dst[i].style.position = 'absolute';
+      dst[i].style.left = src[i].style.left || cs.left;
+      dst[i].style.top = src[i].style.top || cs.top;
+      dst[i].style.width = src[i].style.width || cs.width;
+      dst[i].style.maxWidth = src[i].style.maxWidth || cs.maxWidth;
+      dst[i].style.fontSize = src[i].style.fontSize || cs.fontSize;
+      dst[i].style.color = src[i].style.color || cs.color;
+      dst[i].style.fontFamily = src[i].style.fontFamily || cs.fontFamily;
+      dst[i].style.fontWeight = src[i].style.fontWeight || cs.fontWeight;
+      dst[i].style.fontStyle = src[i].style.fontStyle || cs.fontStyle;
+      dst[i].style.textAlign = cs.textAlign;
+      dst[i].style.whiteSpace = cs.whiteSpace;
+      dst[i].style.lineHeight = cs.lineHeight;
+      dst[i].style.direction = cs.direction;
+    }
+    return clone;
+  }
+
+  function fillAuthorityPrintDoc(doc, sheet) {
     doc.open();
     doc.write(
       '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Authority letter</title>' +
-      '<link rel="stylesheet" href="' + cssHref + '">' +
-      '<style>@page{size:210mm 11.7in;margin:0;}' +
-      'html,body{margin:0;padding:0;background:#fff;}' +
-      '#honda-authority-print{position:absolute;left:0;top:0;width:210mm;height:11.7in;margin:0;box-shadow:none;overflow:visible;background:transparent;}' +
-      '#honda-authority-print .hp-value{text-transform:uppercase!important;}' +
-      '#honda-authority-print .hp-value.hp-off,#honda-authority-print .hp-value.hp-off *{display:none!important;visibility:hidden!important;}' +
-      '</style></head><body data-print-sheet="authority"></body></html>'
+      '<link rel="stylesheet" href="' + authorityCssHref() + '">' +
+      '<style>' + authorityPrintCss() + '</style></head>' +
+      '<body data-print-sheet="authority"></body></html>'
     );
     doc.close();
-    function cleanup() {
-      window.setTimeout(function () {
-        if (iframe.parentNode) iframe.remove();
-        applyPrintPaperSize('invoice');
-      }, 400);
+    doc.body.appendChild(cloneAuthoritySheet(sheet, doc));
+    var probe = doc.createElement('div');
+    probe.id = 'hp-print-probe';
+    doc.body.appendChild(probe);
+  }
+
+  function watchPrintJob(win, onSent, onClosed) {
+    if (!win) return;
+    var first = 0;
+    var last = 0;
+    var hits = 0;
+    var done = false;
+    var mql = null;
+    function note() {
+      var now = Date.now();
+      hits += 1;
+      if (!first) first = now;
+      last = now;
     }
-    function runPrint() {
+    function onBefore() { note(); }
+    function onMedia(e) { if (e && e.matches) note(); }
+    function onAnim(e) {
+      var t = e && e.target;
+      if (t && t.id === 'hp-print-probe') note();
+    }
+    function sentJob(now) {
+      now = now || Date.now();
+      if (hits < 2) return false;
+      if ((last - first) < 450) return false;
+      if ((now - last) > 1500) return false;
+      return true;
+    }
+    function detach() {
+      try { win.removeEventListener('beforeprint', onBefore); } catch (e) { /* ignore */ }
+      try { win.removeEventListener('afterprint', onAfter); } catch (e2) { /* ignore */ }
       try {
-        iframe.contentWindow.addEventListener('afterprint', cleanup);
-      } catch (err) { /* ignore */ }
-      iframe.contentWindow.focus();
-      iframe.contentWindow.print();
-      window.setTimeout(cleanup, 120000);
+        if (win.document) win.document.removeEventListener('animationstart', onAnim, true);
+      } catch (e3) { /* ignore */ }
+      try {
+        if (!mql) return;
+        if (mql.removeEventListener) mql.removeEventListener('change', onMedia);
+        else if (mql.removeListener) mql.removeListener(onMedia);
+      } catch (e4) { /* ignore */ }
     }
-    function go() {
-      doc.body.innerHTML = '';
-      doc.body.appendChild(sheet.cloneNode(true));
-      if (doc.fonts && doc.fonts.ready) {
-        doc.fonts.ready.then(function () { window.setTimeout(runPrint, 50); }).catch(runPrint);
-      } else {
-        window.setTimeout(runPrint, 200);
+    function finish() {
+      if (done) return;
+      done = true;
+      var ok = sentJob();
+      detach();
+      if (onSent) onSent(ok);
+      if (onClosed) onClosed();
+    }
+    function onAfter() { window.setTimeout(finish, 80); }
+    try { win.addEventListener('beforeprint', onBefore); } catch (err) { /* ignore */ }
+    try { win.addEventListener('afterprint', onAfter); } catch (err2) { /* ignore */ }
+    try {
+      if (win.document) win.document.addEventListener('animationstart', onAnim, true);
+    } catch (err3) { /* ignore */ }
+    try {
+      mql = win.matchMedia && win.matchMedia('print');
+      if (mql) {
+        if (mql.addEventListener) mql.addEventListener('change', onMedia);
+        else if (mql.addListener) mql.addListener(onMedia);
       }
+    } catch (err4) { /* ignore */ }
+  }
+
+  function runAuthorityDocPrint(win, onDone, onPrinted) {
+    var closed = false;
+    function finish() {
+      if (closed) return;
+      closed = true;
+      if (onDone) onDone();
     }
-    window.setTimeout(go, 80);
+    watchPrintJob(win, onPrinted, finish);
+    function go() {
+      try { win.focus(); } catch (err) { /* ignore */ }
+      try { win.print(); } catch (err2) { /* ignore */ }
+      window.setTimeout(finish, 120000);
+    }
+    var doc = win.document;
+    if (doc.fonts && doc.fonts.ready) {
+      doc.fonts.ready.then(function () { window.setTimeout(go, 50); }).catch(go);
+    } else {
+      window.setTimeout(go, 200);
+    }
+  }
+
+  function printAuthorityViaIframe(sheet) {
+    var old = document.getElementById('honda-authority-print-frame');
+    if (old) old.remove();
+    document.documentElement.classList.add('hp-auth-print-only');
+    applyPrintPaperSize('none');
+    var iframe = document.createElement('iframe');
+    iframe.id = 'honda-authority-print-frame';
+    iframe.setAttribute('title', 'Authority letter');
+    iframe.style.cssText = 'position:fixed;left:0;top:0;width:210mm;height:297.18mm;border:0;z-index:2147483647;background:#fff;';
+    document.body.appendChild(iframe);
+    fillAuthorityPrintDoc(iframe.contentDocument, sheet);
+    function cleanup() {
+      document.documentElement.classList.remove('hp-auth-print-only');
+      applyPrintPaperSize('invoice');
+      if (iframe.parentNode) iframe.remove();
+    }
+    runAuthorityDocPrint(iframe.contentWindow, cleanup, onAuthorityPrintJob);
+    window.setTimeout(cleanup, 120000);
+  }
+
+  function csrf() {
+    var match = document.cookie.match(/(?:^|; )csrftoken=([^;]+)/);
+    return match ? decodeURIComponent(match[1]) : '';
+  }
+
+  var issuedLock = {};
+  function requestIdToIssue() {
+    if (last.authority_request_id) return String(last.authority_request_id);
+    var fromQuery = (function () {
+      try { return (new URLSearchParams(location.search || '').get('al') || '').trim(); }
+      catch (e) { return ''; }
+    })();
+    if (fromQuery) return fromQuery;
+    try {
+      var row = JSON.parse(sessionStorage.getItem('al_print_request') || 'null');
+      if (row && row.id) return String(row.id);
+    } catch (e) { /* ignore */ }
+    return '';
+  }
+
+  function markAuthorityIssued() {
+    if (!isPrintPage()) return;
+    var id = requestIdToIssue();
+    var chassis = (last.chassis || '').trim().toUpperCase();
+    if (!chassis) {
+      try { chassis = (new URLSearchParams(location.search || '').get('chassis') || '').trim().toUpperCase(); }
+      catch (e) { chassis = ''; }
+    }
+    var key = id ? ('id:' + id) : (chassis ? ('ch:' + chassis) : '');
+    if (!key || issuedLock[key]) return;
+    issuedLock[key] = true;
+    var url = id
+      ? '/api/v1/admin/authority-letter-requests/' + encodeURIComponent(id) + '/issue/'
+      : '/api/v1/admin/authority-letter-requests/issue-by-chassis/';
+    fetch(url, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        'X-CSRFToken': csrf(),
+      },
+      body: id ? '{}' : JSON.stringify({ chassis: chassis }),
+    }).then(function (res) {
+      if (!res.ok) issuedLock[key] = false;
+    }).catch(function () {
+      issuedLock[key] = false;
+    });
+  }
+
+  function closeIssuedBanner() {
+    var bar = document.getElementById('al-issued-banner');
+    if (bar && bar.parentNode) bar.parentNode.removeChild(bar);
+  }
+
+  function showIssuedBanner() {
+    if (!isPrintPage()) return;
+    var id = requestIdToIssue();
+    var chassis = (last.chassis || '').trim().toUpperCase();
+    if (!id && !chassis) return;
+    closeIssuedBanner();
+    var wrap = document.createElement('div');
+    wrap.id = 'al-issued-banner';
+    wrap.style.cssText = 'position:fixed;right:1.25rem;bottom:1.25rem;z-index:10060;width:min(22.5rem,calc(100% - 2rem));background:#fff;border-radius:14px;box-shadow:0 18px 40px -12px rgba(15,23,42,.4);padding:1rem 1.1rem;border:1px solid #e2e8f0';
+    wrap.innerHTML = [
+      '<p style="margin:0 0 .85rem;font-size:.9rem;line-height:1.45;color:#334155"><strong style="color:#0f172a">Print preview closed.</strong> Mark issued only if the letter was sent to the printer.</p>',
+      '<div style="display:flex;justify-content:flex-end;gap:.5rem">',
+      '  <button type="button" data-al-keep style="padding:.45rem .85rem;border:1px solid #cbd5e1;border-radius:8px;background:#fff;font-weight:700;color:#334155;cursor:pointer">Keep pending</button>',
+      '  <button type="button" data-al-issue style="padding:.45rem .85rem;border:0;border-radius:8px;background:linear-gradient(135deg,#2563eb,#1d4ed8);font-weight:700;color:#fff;cursor:pointer">Mark issued</button>',
+      '</div>',
+    ].join('');
+    wrap.addEventListener('click', function (event) {
+      if (event.target.closest('[data-al-keep]')) {
+        closeIssuedBanner();
+        return;
+      }
+      if (event.target.closest('[data-al-issue]')) {
+        markAuthorityIssued();
+        closeIssuedBanner();
+      }
+    });
+    document.body.appendChild(wrap);
+    window.setTimeout(function () {
+      if (document.getElementById('al-issued-banner') === wrap) closeIssuedBanner();
+    }, 20000);
+  }
+
+  function onAuthorityPrintJob(sent) {
+    if (sent) markAuthorityIssued();
+    else showIssuedBanner();
+  }
+
+  function printAuthorityCustomPage(origPrint) {
+    closeIssuedBanner();
+    var sheet = document.getElementById('honda-authority-print');
+    if (!sheet) {
+      applyPrintPaperSize('authority');
+      watchPrintJob(window, onAuthorityPrintJob, null);
+      window.setTimeout(origPrint, 80);
+      return;
+    }
+    /* Open synchronously so the print preview is this document only (custom size), not the A4 parent. */
+    var win = window.open('', 'hondaAuthorityPrint');
+    if (!win) {
+      printAuthorityViaIframe(sheet);
+      return;
+    }
+    fillAuthorityPrintDoc(win.document, sheet);
+    runAuthorityDocPrint(win, function () {
+      try { win.close(); } catch (err) { /* ignore */ }
+    }, onAuthorityPrintJob);
+  }
+
+  function invoicePrintCss() {
+    return INV_PAGE_SIZE +
+      'html,body{margin:0;padding:0;width:210mm;height:297mm;background:#fff;overflow:hidden;}' +
+      '#honda-invoice-print{position:absolute;left:0;top:0;width:210mm;height:297mm;margin:0;box-shadow:none;overflow:hidden;background:transparent;}' +
+      '#honda-invoice-print .hp-chrome{display:none!important;}' +
+      '#honda-invoice-print .hp-value{position:absolute;text-transform:uppercase!important;}';
+  }
+
+  function fillInvoicePrintDoc(doc, sheet) {
+    doc.open();
+    doc.write(
+      '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Invoice</title>' +
+      '<link rel="stylesheet" href="' + authorityCssHref() + '">' +
+      '<style>' + invoicePrintCss() + '</style></head>' +
+      '<body data-print-sheet="invoice"></body></html>'
+    );
+    doc.close();
+    doc.body.appendChild(cloneAuthoritySheet(sheet, doc));
+  }
+
+  function printInvoiceViaIframe(sheet) {
+    var old = document.getElementById('honda-invoice-print-frame');
+    if (old) old.remove();
+    document.documentElement.classList.add('hp-inv-print-only');
+    applyPrintPaperSize('none');
+    var iframe = document.createElement('iframe');
+    iframe.id = 'honda-invoice-print-frame';
+    iframe.setAttribute('title', 'Invoice');
+    iframe.style.cssText = 'position:fixed;left:0;top:0;width:210mm;height:297mm;border:0;z-index:2147483647;background:#fff;';
+    document.body.appendChild(iframe);
+    fillInvoicePrintDoc(iframe.contentDocument, sheet);
+    function cleanup() {
+      document.documentElement.classList.remove('hp-inv-print-only');
+      applyPrintPaperSize('invoice');
+      if (iframe.parentNode) iframe.remove();
+    }
+    runAuthorityDocPrint(iframe.contentWindow, cleanup);
+    window.setTimeout(cleanup, 120000);
+  }
+
+  function printInvoiceA4Page(origPrint) {
+    var sheet = document.getElementById('honda-invoice-print');
+    if (!sheet) {
+      applyPrintPaperSize('invoice');
+      window.setTimeout(origPrint, 80);
+      return;
+    }
+    var win = window.open('', 'hondaInvoicePrint');
+    if (!win) {
+      printInvoiceViaIframe(sheet);
+      return;
+    }
+    fillInvoicePrintDoc(win.document, sheet);
+    runAuthorityDocPrint(win, function () {
+      try { win.close(); } catch (err) { /* ignore */ }
+    });
   }
 
   function bindPrintPaperSize() {
@@ -126,8 +414,7 @@
         printAuthorityCustomPage(origPrint);
         return;
       }
-      applyPrintPaperSize('invoice');
-      origPrint();
+      printInvoiceA4Page(origPrint);
     };
     window.addEventListener('afterprint', function () {
       applyPrintPaperSize('invoice');
@@ -229,7 +516,7 @@
 
   function capture(data) {
     if (!data || typeof data !== 'object') return;
-    if (!(data.buyer || data.invoice_number || data.father_name)) return;
+    if (!(data.buyer || data.invoice_number || data.father_name || data.chassis)) return;
     last.buyer = data.buyer || '';
     last.father = usableFather(data.father_name);
     last.address = data.address || '';
@@ -237,7 +524,7 @@
     last.year = data.year || '';
     last.invoice_number = data.invoice_number || '';
     last.datetime = data.datetime || '';
-    last.date = fmtDate(data.datetime);
+    last.date = todayDate();
     last.chassis = data.chassis || '';
     last.engine = data.engine || '';
     last.model = data.model || '';
@@ -249,10 +536,14 @@
     last.qr = data.qr_code_base64 || '';
     last.serial = data.serial_number || data.invoice_number || '';
     last.dealer = (data.organization && data.organization.name) || '';
+    last.authority_request_id = data.authority_request_id || last.authority_request_id || '';
     showYear = false;
     printTab = 'form';
+    applyStoredRequest();
+    window.setTimeout(applyStoredRequest, 30);
     window.setTimeout(paint, 30);
     window.setTimeout(paint, 200);
+    window.setTimeout(function () { applyStoredRequest(); paint(); }, 250);
     window.setTimeout(paint, 600);
     window.setTimeout(buildHondaSheet, 80);
     window.setTimeout(buildHondaSheet, 400);
@@ -490,11 +781,6 @@
           bindEdit(fatherWrap.querySelector('[data-print-father]'), 'father');
           bindEdit(addrWrap.querySelector('[data-print-address]'), 'address');
         }
-        var dateRow = fieldOf(dl, 'Date');
-        if (dateRow) {
-          var dateDd = dateRow.querySelector('dd');
-          if (dateDd) ensureInput(dateDd, 'data-print-date', 'date', false);
-        }
         var fatherEl = dl.querySelector('[data-print-father]');
         var addrEl = dl.querySelector('[data-print-address]');
         var relEl = dl.querySelector('[data-print-relation]');
@@ -502,9 +788,11 @@
         setEditValue(addrEl, last.address || '');
         if (relEl && document.activeElement !== relEl) relEl.value = relation;
       }
+      bindDateField(dl);
       bindYearField(dl);
       loadShortcodes();
       paintQr(dl);
+      ensurePrintTabs();
       ensureAuthorityButton();
       ensureAuthorityYearToggle();
       updatePadFields();
@@ -580,6 +868,41 @@
     var v = Number(n);
     if (!isFinite(v)) return '';
     return v.toLocaleString('en-PK', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function todayDate() {
+    var d = new Date();
+    return String(d.getDate()).padStart(2, '0') + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + d.getFullYear();
+  }
+
+  function bindDateField(dl) {
+    if (!dl) return;
+    var dateRow = fieldOf(dl, 'Date');
+    if (!dateRow) {
+      dateRow = document.createElement('div');
+      dateRow.setAttribute('data-print-date-row', '1');
+      dateRow.innerHTML = '<dt class="text-gray-500">Date</dt><dd></dd>';
+      var after = fieldOf(dl, 'FBR Invoice Number') || fieldOf(dl, 'Model') || fieldOf(dl, 'Color');
+      if (after && after.nextSibling) dl.insertBefore(dateRow, after.nextSibling);
+      else if (after) dl.appendChild(dateRow);
+      else dl.appendChild(dateRow);
+    }
+    var dateDd = dateRow.querySelector('dd');
+    if (!dateDd) return;
+    var inp = dateDd.querySelector('input, textarea');
+    if (!inp) {
+      ensureInput(dateDd, 'data-print-date', 'date', false);
+      return;
+    }
+    bindEdit(inp, 'date');
+    var next = last.date || todayDate();
+    if (document.activeElement === inp) return;
+    if (inp.value !== next) {
+      inp.value = next;
+      try {
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+      } catch (err) { /* ignore */ }
+    }
   }
 
   function fmtDate(raw) {
@@ -790,7 +1113,7 @@
   }
 
   function ensurePrintTabs() {
-    if (!isPrintPage() || !last.invoice_number) return;
+    if (!isPrintPage() || !hasPrintRecord()) return;
     if (document.querySelector('[data-print-tabs="vue"]')) {
       var vueBar = document.querySelector('[data-print-tabs="vue"] .print-doc-tabs');
       if (vueBar) {
@@ -864,7 +1187,7 @@
   }
 
   function buildHondaSheet() {
-    if (!isPrintPage() || !last.invoice_number) return;
+    if (!isPrintPage() || !hasPrintRecord()) return;
     if (document.querySelector('[data-honda-print="vue"]')) {
       ensurePrintTabs();
       return;
@@ -942,7 +1265,7 @@
   }
 
   function buildAuthoritySheet() {
-    if (!isPrintPage() || !last.invoice_number) return;
+    if (!isPrintPage() || !hasPrintRecord()) return;
     if (document.querySelector('[data-honda-authority="vue"]')) {
       ensurePrintTabs();
       return;
@@ -1053,14 +1376,244 @@
     updatePadFields();
   }, true);
 
+  function queryParams() {
+    try {
+      return new URLSearchParams(location.search || '');
+    } catch (e) {
+      return new URLSearchParams();
+    }
+  }
+
+  function chassisFromQuery() {
+    return (queryParams().get('chassis') || '').trim().toUpperCase();
+  }
+
+  function requestIdFromQuery() {
+    return (queryParams().get('al') || queryParams().get('request_id') || '').trim();
+  }
+
+  function storedRequest() {
+    var al = requestIdFromQuery();
+    if (!al) return null;
+    var ch = chassisFromQuery();
+    var row = null;
+    try {
+      row = JSON.parse(sessionStorage.getItem('al_print_request') || 'null');
+    } catch (e) {
+      row = null;
+    }
+    if (!row || typeof row !== 'object') return null;
+    if (row.id != null && String(row.id) !== String(al)) return null;
+    if (ch && row.chassis_number && String(row.chassis_number).toUpperCase() !== ch) return null;
+    return row;
+  }
+
+  function setVueRef(state, key, value) {
+    if (!state) return;
+    var raw = state[key];
+    if (raw && typeof raw === 'object' && 'value' in raw) {
+      raw.value = value;
+      return;
+    }
+    try { state[key] = value; } catch (e) { /* ignore */ }
+  }
+
+  function applyStoredRequest() {
+    if (!isPrintPage()) return;
+    if (!requestIdFromQuery()) return;
+    var row = storedRequest();
+    if (!row) return;
+    var current = String((last.chassis || chassisFromQuery() || '')).trim().toUpperCase();
+    var rowCh = String(row.chassis_number || '').trim().toUpperCase();
+    if (current && rowCh && current !== rowCh) return;
+    if (row.name) last.buyer = row.name;
+    if (row.father_name) last.father = usableFather(row.father_name) || row.father_name;
+    if (row.address) last.address = row.address;
+    if (row.engine_number) last.engine = row.engine_number;
+    if (row.chassis_number) last.chassis = String(row.chassis_number).toUpperCase();
+    if (row.id) last.authority_request_id = row.id;
+    var input = findChassisInput();
+    var app = document.querySelector('#app');
+    var root = (input && input.__vueParentComponent) || (app && app.__vue_app__ && app.__vue_app__._instance);
+    var state = vuePrintState(root, 0);
+    if (row.name) setVueRef(state, 'editName', row.name);
+    if (row.father_name) setVueRef(state, 'editFather', row.father_name);
+    if (row.address) setVueRef(state, 'editAddress', row.address);
+    var nameInput = document.querySelector('#app input[aria-label="Buyer name"], #app input[aria-label="Name"]');
+    var fatherInput = document.querySelector('#app input[aria-label="Father or husband name"]');
+    var addrInput = document.querySelector('#app [data-print-address], #app textarea[aria-label="Address"], #app input[aria-label="Address"]');
+    if (!nameInput || !fatherInput || !addrInput) {
+      var labeled = document.querySelectorAll('#app dt');
+      for (var i = 0; i < labeled.length; i += 1) {
+        var label = (labeled[i].textContent || '').trim();
+        var field = labeled[i].parentNode && labeled[i].parentNode.querySelector('input, textarea');
+        if (!field) continue;
+        if (!nameInput && label === 'Name') nameInput = field;
+        if (!fatherInput && /Father/.test(label)) fatherInput = field;
+        if (!addrInput && label === 'Address') addrInput = field;
+      }
+    }
+    if (nameInput && row.name) setNativeValue(nameInput, row.name);
+    if (fatherInput && row.father_name) setNativeValue(fatherInput, row.father_name);
+    if (addrInput && row.address) setNativeValue(addrInput, row.address);
+  }
+
+  function chassisFromLookupUrl(url) {
+    try {
+      return (new URL(String(url), location.origin).searchParams.get('chassis') || '').trim().toUpperCase();
+    } catch (e) {
+      var m = String(url || '').match(/[?&]chassis=([^&]*)/i);
+      return m ? decodeURIComponent(m[1]).trim().toUpperCase() : '';
+    }
+  }
+
+  function withRequestId(url) {
+    var lookupCh = chassisFromLookupUrl(url);
+    var pageCh = chassisFromQuery();
+    var al = requestIdFromQuery();
+    var row = null;
+    try {
+      row = JSON.parse(sessionStorage.getItem('al_print_request') || 'null');
+    } catch (e) {
+      row = null;
+    }
+    var rowCh = row && row.chassis_number ? String(row.chassis_number).trim().toUpperCase() : '';
+    if (lookupCh && pageCh && lookupCh !== pageCh) return url;
+    if (lookupCh && rowCh && lookupCh !== rowCh) return url;
+    if (!al || !url || String(url).indexOf('al=') !== -1) return url;
+    if (lookupCh && pageCh && lookupCh !== pageCh) return url;
+    return String(url) + (String(url).indexOf('?') >= 0 ? '&' : '?') + 'al=' + encodeURIComponent(al);
+  }
+
+  function findChassisInput() {
+    var inputs = document.querySelectorAll('#app input[type="text"]');
+    for (var i = 0; i < inputs.length; i += 1) {
+      var ph = (inputs[i].getAttribute('placeholder') || '').toLowerCase();
+      if (ph.indexOf('chassis') !== -1) return inputs[i];
+    }
+    return null;
+  }
+
+  function findLookupButton() {
+    var buttons = document.querySelectorAll('#app button');
+    for (var i = 0; i < buttons.length; i += 1) {
+      var text = (buttons[i].textContent || '').replace(/\s+/g, ' ').trim();
+      if (/^lookup$/i.test(text) || /searching/i.test(text)) return buttons[i];
+    }
+    return null;
+  }
+
+  function setNativeValue(el, value) {
+    var desc = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value');
+    if (desc && desc.set) desc.set.call(el, value);
+    else el.value = value;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  function vuePrintState(inst, depth) {
+    if (!inst || depth > 25) return null;
+    var state = inst.setupState || inst.devtoolsRawSetupState || inst.ctx;
+    if (state && state.lookup && (state.chassis !== undefined)) return state;
+    var tree = inst.subTree;
+    if (tree && tree.component) {
+      var found = vuePrintState(tree.component, depth + 1);
+      if (found) return found;
+    }
+    var children = tree && tree.children;
+    if (Array.isArray(children)) {
+      for (var i = 0; i < children.length; i += 1) {
+        if (children[i] && children[i].component) {
+          var nested = vuePrintState(children[i].component, depth + 1);
+          if (nested) return nested;
+        }
+      }
+    }
+    if (inst.parent) return vuePrintState(inst.parent, depth + 1);
+    return null;
+  }
+
+  function assignChassis(state, value) {
+    if (!state) return false;
+    var raw = state.chassis;
+    if (raw && typeof raw === 'object' && 'value' in raw) {
+      raw.value = value;
+      return true;
+    }
+    try {
+      state.chassis = value;
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  var lastAutoChassis = '';
+  function autoLookupFromQuery() {
+    if (!isPrintPage()) {
+      lastAutoChassis = '';
+      return;
+    }
+    var ch = chassisFromQuery();
+    if (!ch || lastAutoChassis === ch) return;
+    var input = findChassisInput();
+    var app = document.querySelector('#app');
+    var root = (input && input.__vueParentComponent) || (app && app.__vue_app__ && app.__vue_app__._instance);
+    var state = vuePrintState(root, 0);
+    if (state && assignChassis(state, ch)) {
+      lastAutoChassis = ch;
+      if (typeof state.lookup === 'function') {
+        try { state.lookup(); } catch (e) { /* ignore */ }
+      }
+      window.setTimeout(applyStoredRequest, 200);
+      window.setTimeout(applyStoredRequest, 600);
+      return;
+    }
+    if (!input) return;
+    lastAutoChassis = ch;
+    setNativeValue(input, ch);
+    var btn = findLookupButton();
+    if (btn && !btn.disabled) btn.click();
+    window.setTimeout(applyStoredRequest, 200);
+    window.setTimeout(applyStoredRequest, 600);
+  }
+
   bindPrintPaperSize();
   loadShortcodes();
+  autoLookupFromQuery();
+  var autoN = 0;
+  var autoIv = setInterval(function () {
+    autoN += 1;
+    autoLookupFromQuery();
+    if (autoN > 40) clearInterval(autoIv);
+  }, 80);
+  window.addEventListener('popstate', function () {
+    lastAutoChassis = '';
+    autoLookupFromQuery();
+  });
+  if (!history.pushState.__printDocQuery) {
+    var push = history.pushState;
+    history.pushState = function () {
+      var result = push.apply(this, arguments);
+      lastAutoChassis = '';
+      window.setTimeout(autoLookupFromQuery, 80);
+      return result;
+    };
+    history.pushState.__printDocQuery = true;
+    var replace = history.replaceState;
+    history.replaceState = function () {
+      var result = replace.apply(this, arguments);
+      window.setTimeout(autoLookupFromQuery, 80);
+      return result;
+    };
+  }
 
   if (!XMLHttpRequest.prototype.open.__printDocPatched) {
     var xhrOpen = XMLHttpRequest.prototype.open;
     XMLHttpRequest.prototype.open = function (method, url) {
+      if (isLookupUrl(url)) url = withRequestId(url);
       this.__printLookup = isLookupUrl(url);
-      return xhrOpen.apply(this, arguments);
+      return xhrOpen.call(this, method, url);
     };
     XMLHttpRequest.prototype.open.__printDocPatched = true;
     var xhrSend = XMLHttpRequest.prototype.send;

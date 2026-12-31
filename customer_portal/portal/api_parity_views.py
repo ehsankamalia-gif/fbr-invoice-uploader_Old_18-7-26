@@ -24,6 +24,7 @@ from .credit_customer_query import customers_with_credit_loans
 from .models import (
     AdvanceBooking,
     AdvanceBookingModelCounter,
+    AuthorityLetterRequest,
     CapturedData,
     Customer,
     Invoice,
@@ -797,13 +798,118 @@ def _fbr_uploaded_invoice_filter():
     return Q(invoice__fbr_invoice_number__isnull=False) & ~Q(invoice__fbr_invoice_number='')
 
 
+def _normalize_chassis(value):
+    return (value or '').strip().upper()
+
+
+def _latest_authority_request(chassis):
+    key = _normalize_chassis(chassis)
+    if not key:
+        return None
+    return (
+        AuthorityLetterRequest.objects
+        .filter(chassis_number__iexact=key)
+        .order_by('-created_at', '-id')
+        .first()
+    )
+
+
+def _authority_request_row(chassis, request_id=None):
+    key = _normalize_chassis(chassis)
+    if request_id not in (None, ''):
+        try:
+            pk = int(request_id)
+        except (TypeError, ValueError):
+            pk = None
+        if pk:
+            row = AuthorityLetterRequest.objects.filter(id=pk).first()
+            if row and (not key or _normalize_chassis(row.chassis_number) == key):
+                return row
+            return None
+    return None
+
+
+def _authority_request_chassis(query=''):
+    rows = AuthorityLetterRequest.objects.all().order_by('-created_at', '-id')
+    if query:
+        rows = rows.filter(chassis_number__icontains=query)
+    pending = []
+    rest = []
+    seen = set()
+    for chassis, status in rows.values_list('chassis_number', 'status'):
+        text = _normalize_chassis(chassis)
+        if not text or text in seen:
+            continue
+        seen.add(text)
+        if status == AuthorityLetterRequest.PENDING:
+            pending.append(text)
+        else:
+            rest.append(text)
+    return pending, rest
+
+
+def _apply_authority_request(payload, chassis, request_id=None, row=None):
+    row = row or _authority_request_row(chassis, request_id)
+    if not row:
+        return payload
+    payload['buyer'] = row.name or payload.get('buyer') or ''
+    payload['father_name'] = row.father_name or payload.get('father_name') or ''
+    payload['address'] = row.address or payload.get('address') or ''
+    if row.engine_number:
+        payload['engine'] = row.engine_number
+    payload['chassis'] = _normalize_chassis(row.chassis_number) or payload.get('chassis') or chassis
+    payload['from_authority_request'] = True
+    payload['authority_request_id'] = row.id
+    return payload
+
+
+def _rates_for_bike(bike):
+    if not bike:
+        return 0.0, 0.0, 0.0, 0.0
+    price = invoice_service.get_price_for_motorcycle(bike)
+    if not price:
+        sale = float(bike.sale_price or 0)
+        return sale, 0.0, 0.0, sale
+    sale = float(price.base_price or 0)
+    tax = float(price.tax_amount or 0)
+    levy = float(price.levy_amount or 0)
+    total = float(price.total_price or 0) or round(sale + tax + levy, 2)
+    return sale, tax, levy, total
+
+
+def _payload_from_bike(chassis, bike):
+    sale_value, tax_charged, further_tax, total = _rates_for_bike(bike)
+    model = ''
+    if bike and getattr(bike, 'product_model', None):
+        model = bike.product_model.model_name or ''
+    return {
+        'invoice_number': '',
+        'serial_number': '',
+        'fbr_invoice_number': '',
+        'qr_code_base64': '',
+        'sync_status': 'Authority request',
+        'datetime': '',
+        'buyer': '',
+        'buyer_cnic': '',
+        'father_name': '',
+        'address': '',
+        'chassis': (bike.chassis_number if bike else chassis) or chassis,
+        'engine': (bike.engine_number if bike else '') or '',
+        'color': ((bike.color if bike else '') or ''),
+        'year': str(bike.year) if bike and bike.year else '',
+        'model': model,
+        'total': total,
+        'sale_value': sale_value,
+        'tax_charged': tax_charged,
+        'further_tax': further_tax,
+        'organization': _print_organization(),
+    }
+
+
 @api_view(['GET'])
 @permission_classes([HasPortalPermission('view_print_document')])
 def print_document_chassis_view(request):
-    """Sold chassis whose invoice was uploaded to the FBR portal.
-
-    In-stock frames are excluded even if an old FBR invoice still exists.
-    """
+    """Sold FBR chassis plus frames from authority letter requests."""
     query = (request.GET.get('q') or '').strip()
     items = (
         InvoiceItem.objects
@@ -819,11 +925,22 @@ def print_document_chassis_view(request):
         items = items.filter(motorcycle__chassis_number__icontains=query)
     chassis = []
     seen = set()
+    pending, requested = _authority_request_chassis(query)
+    for text in pending:
+        if text in seen:
+            continue
+        seen.add(text)
+        chassis.append(text)
     for value in items.order_by('motorcycle__chassis_number').values_list('motorcycle__chassis_number', flat=True):
-        text = (value or '').strip().upper()
+        text = _normalize_chassis(value)
         if not text or text in seen:
             continue
         if not invoice_service.looks_like_stock_chassis(text):
+            continue
+        seen.add(text)
+        chassis.append(text)
+    for text in requested:
+        if text in seen:
             continue
         seen.add(text)
         chassis.append(text)
@@ -876,7 +993,8 @@ def _print_model_rates(item, bike):
 @api_view(['GET'])
 @permission_classes([HasPortalPermission('view_print_document')])
 def print_document_lookup_view(request):
-    chassis = (request.GET.get('chassis') or '').strip().upper()
+    chassis = _normalize_chassis(request.GET.get('chassis'))
+    request_id = request.GET.get('al') or request.GET.get('request_id')
     if not chassis:
         return Response({'detail': 'chassis query param is required.'}, status=400)
     item = (
@@ -891,40 +1009,58 @@ def print_document_lookup_view(request):
         .order_by('-invoice__datetime')
         .first()
     )
-    if not item or not item.invoice:
+    if item and item.invoice:
+        inv = item.invoice
+        bike = item.motorcycle
+        sale_value, tax_charged, further_tax, total = _print_model_rates(item, bike)
+        fbr_no = (inv.fbr_invoice_number or '').strip()
+        qr_b64 = ''
+        if fbr_no:
+            try:
+                qr_b64 = invoice_service.generate_qr_code_base64(fbr_no)
+            except Exception:
+                qr_b64 = ''
+        payload = {
+            'invoice_number': inv.invoice_number,
+            'serial_number': str(inv.id or ''),
+            'fbr_invoice_number': fbr_no,
+            'qr_code_base64': qr_b64,
+            'sync_status': inv.sync_status,
+            'datetime': inv.datetime,
+            'buyer': inv.customer.name if inv.customer else '',
+            'buyer_cnic': inv.customer.cnic if inv.customer else '',
+            'father_name': (inv.customer.father_name if inv.customer else '') or '',
+            'address': (inv.customer.address if inv.customer else '') or '',
+            'chassis': bike.chassis_number if bike else chassis,
+            'engine': bike.engine_number if bike else '',
+            'color': (bike.color if bike else '') or '',
+            'year': (bike.year if bike else '') or '',
+            'model': item.item_name or '',
+            'total': total,
+            'sale_value': sale_value,
+            'tax_charged': tax_charged,
+            'further_tax': further_tax,
+            'organization': _print_organization(),
+        }
+        if request_id:
+            payload = _apply_authority_request(payload, chassis, request_id)
+        return Response(payload)
+
+    bike = (
+        Motorcycle.objects
+        .select_related('product_model')
+        .filter(chassis_number__iexact=chassis)
+        .first()
+    )
+    row = _authority_request_row(chassis, request_id) or (
+        None if request_id else _latest_authority_request(chassis)
+    )
+    if not bike and not row:
         return Response({'detail': 'No sold FBR invoice found for that chassis.'}, status=404)
-    inv = item.invoice
-    bike = item.motorcycle
-    sale_value, tax_charged, further_tax, total = _print_model_rates(item, bike)
-    fbr_no = (inv.fbr_invoice_number or '').strip()
-    qr_b64 = ''
-    if fbr_no:
-        try:
-            qr_b64 = invoice_service.generate_qr_code_base64(fbr_no)
-        except Exception:
-            qr_b64 = ''
-    return Response({
-        'invoice_number': inv.invoice_number,
-        'serial_number': str(inv.id or ''),
-        'fbr_invoice_number': fbr_no,
-        'qr_code_base64': qr_b64,
-        'sync_status': inv.sync_status,
-        'datetime': inv.datetime,
-        'buyer': inv.customer.name if inv.customer else '',
-        'buyer_cnic': inv.customer.cnic if inv.customer else '',
-        'father_name': (inv.customer.father_name if inv.customer else '') or '',
-        'address': (inv.customer.address if inv.customer else '') or '',
-        'chassis': bike.chassis_number if bike else chassis,
-        'engine': bike.engine_number if bike else '',
-        'color': (bike.color if bike else '') or '',
-        'year': (bike.year if bike else '') or '',
-        'model': item.item_name or '',
-        'total': total,
-        'sale_value': sale_value,
-        'tax_charged': tax_charged,
-        'further_tax': further_tax,
-        'organization': _print_organization(),
-    })
+    payload = _payload_from_bike(chassis, bike)
+    if row:
+        payload = _apply_authority_request(payload, chassis, request_id, row=row)
+    return Response(payload)
 
 
 def _honda_layout_path(filename='honda_invoice_positions.json'):

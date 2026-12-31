@@ -47,7 +47,7 @@ export const quotationAction = (number, action) =>
 
 export const getSalesReports = (params) =>
   api.get('admin/sales-reports/', { params }).then((r) => r.data);
-export const lookupPrintDocument = (chassis) =>
-  api.get('admin/print-document/', { params: { chassis } }).then((r) => r.data);
+export const lookupPrintDocument = (chassis, extra) =>
+  api.get('admin/print-document/', { params: { chassis, ...(extra || {}) } }).then((r) => r.data);
 export const listPrintDocumentChassis = (q) =>
   api.get('admin/print-document/chassis/', { params: q ? { q } : {} }).then((r) => r.data);

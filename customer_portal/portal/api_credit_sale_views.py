@@ -19,6 +19,10 @@ from . import invoice_service
 from .api_permissions import HasAnyPortalPermission
 from .db_utils import refresh_pk_after_insert
 from .credit_account_service import activate_credit_account
+from .credit_return_service import (
+    chassis_is_returned, create_credit_return, list_returnable_sales, list_returns,
+    returned_chassis_set,
+)
 from .models import (
     BuyerLedger, CreditSale, CreditSaleItem, Customer, FinanceCreditSale,
     FinanceLedger,     Motorcycle, Price,
@@ -86,6 +90,8 @@ def _chassis_taken(chassis):
     key = (chassis or '').strip()
     if not key:
         return False
+    if chassis_is_returned(key):
+        return False
     if CreditSaleItem.objects.filter(chassis_number__iexact=key).exists():
         return True
     return FinanceCreditSale.objects.filter(chassis_no__iexact=key).exists()
@@ -128,6 +134,7 @@ def credit_sale_chassis_view(request):
     different MySQL collations and cross-table compares raise OperationalError.
     """
     query = (request.GET.get('q') or '').strip()
+    returned = returned_chassis_set()
     sold = {
         (c or '').strip().upper()
         for c in CreditSaleItem.objects.values_list('chassis_number', flat=True)
@@ -138,6 +145,7 @@ def credit_sale_chassis_view(request):
         for c in FinanceCreditSale.objects.values_list('chassis_no', flat=True)
         if (c or '').strip()
     )
+    sold -= returned
 
     bikes_qs = (
         Motorcycle.objects.select_related('product_model')
@@ -443,3 +451,30 @@ def credit_sale_create_view(request):
     except ValueError as exc:
         return Response({'detail': str(exc)}, status=400)
     return Response(result, status=201)
+
+
+@api_view(['GET'])
+@permission_classes([_WRITE])
+def credit_return_open_view(request):
+    query = (request.GET.get('q') or '').strip()
+    return Response({'sales': list_returnable_sales(query)})
+
+
+@api_view(['GET', 'POST'])
+@permission_classes([_WRITE])
+def credit_returns_view(request):
+    if request.method == 'GET':
+        return Response({'returns': list_returns()})
+    data = request.data or {}
+    user_id = getattr(getattr(request, 'user', None), 'id', None)
+    try:
+        row = create_credit_return(
+            data.get('kind'),
+            data.get('sale_id'),
+            data.get('chassis_number') or data.get('chassis'),
+            data.get('reason') or '',
+            created_by_id=user_id,
+        )
+    except ValueError as exc:
+        return Response({'detail': str(exc)}, status=400)
+    return Response({'return': row, 'message': f"Returned {row['chassis_number']}."}, status=201)

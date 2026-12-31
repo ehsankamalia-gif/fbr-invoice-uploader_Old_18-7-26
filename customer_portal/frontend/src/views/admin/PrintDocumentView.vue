@@ -1,9 +1,11 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { useRoute } from 'vue-router';
 import { listPrintDocumentChassis, lookupPrintDocument } from '../../api/parity';
 import AddressShortcodeField from '../../components/ui/AddressShortcodeField.vue';
 import { formatMoney } from '../../utils/format';
 
+const route = useRoute();
 const RELATIONS = ['S/O', 'D/O', 'W/O'];
 const URDU_RELATIONS = { 'S/O': 'ولد', 'D/O': 'بنت', 'W/O': 'زوجہ' };
 const URDU_LETTER = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
@@ -74,13 +76,17 @@ function formatPrintDate(raw) {
   return `${pad2(dt.getDate())}-${pad2(dt.getMonth() + 1)}-${dt.getFullYear()}`;
 }
 
+function todayPrintDate() {
+  return formatPrintDate(new Date());
+}
+
 const printDate = computed(() => String(editDate.value || '').trim());
 
 function seedEdits(data) {
   editName.value = String(data?.buyer || '').trim();
   editFather.value = usableFatherName(data?.father_name);
   editAddress.value = String(data?.address || '').trim();
-  editDate.value = formatPrintDate(data?.datetime);
+  editDate.value = todayPrintDate();
   editYear.value = String(data?.year || '').trim();
 }
 
@@ -270,7 +276,11 @@ async function lookup() {
   printTab.value = 'form';
   loading.value = true;
   try {
-    result.value = await lookupPrintDocument(value);
+    const extra = {};
+    const al = String(route.query.al || '').trim();
+    const queryChassis = String(route.query.chassis || '').trim().toUpperCase();
+    if (al && (!queryChassis || queryChassis === value.trim().toUpperCase())) extra.al = al;
+    result.value = await lookupPrintDocument(value, extra);
     relationPrefix.value = 'S/O';
     seedEdits(result.value);
     showAuthorityYear.value = false;
@@ -294,10 +304,21 @@ watch([result, relationPrefix, editName, editFather, editAddress, editDate, edit
   });
 });
 
+watch(() => String(route.query.chassis || '').trim().toUpperCase(), (value) => {
+  if (!value || value === chassis.value) return;
+  chassis.value = value;
+  lookup();
+});
+
 onMounted(async () => {
   window.addEventListener('scroll', onMenuReposition, true);
   window.addEventListener('resize', onMenuReposition);
   await loadChassisOptions();
+  const fromQuery = String(route.query.chassis || '').trim().toUpperCase();
+  if (fromQuery) {
+    chassis.value = fromQuery;
+    await lookup();
+  }
 });
 
 onBeforeUnmount(() => {
@@ -310,7 +331,7 @@ onBeforeUnmount(() => {
   <div>
     <div class="mb-8">
       <h1 class="text-3xl font-bold text-gray-800 mb-2"><i class="fas fa-print mr-3"></i>Print Document</h1>
-      <p class="text-gray-600">Look up a sold, FBR-submitted chassis for reprint</p>
+      <p class="text-gray-600">Look up a sold chassis or an authority letter request to print the invoice and authority letter</p>
     </div>
 
     <div class="bg-white rounded-xl p-6 card-shadow mb-6 flex flex-wrap gap-3">

@@ -9,7 +9,9 @@ import CustomerDashboardView from '../views/customer/DashboardView.vue';
 import LoanDetailView from '../views/customer/LoanDetailView.vue';
 import CustomerPaymentsView from '../views/customer/PaymentsView.vue';
 import ProfileView from '../views/customer/ProfileView.vue';
+import CustomerMotorcyclesView from '../views/customer/MotorcyclesView.vue';
 import RunningLedgerView from '../views/customer/RunningLedgerView.vue';
+import AuthorityLetterRequestView from '../views/customer/AuthorityLetterRequestView.vue';
 
 import AdminLoginView from '../views/admin/LoginView.vue';
 import AdminDashboardView from '../views/admin/DashboardView.vue';
@@ -57,7 +59,9 @@ import AdvanceBookingsView from '../views/admin/AdvanceBookingsView.vue';
 import QuotationsView from '../views/admin/QuotationsView.vue';
 import SalesReportsView from '../views/admin/SalesReportsView.vue';
 import PrintDocumentView from '../views/admin/PrintDocumentView.vue';
+import AuthorityLetterRequestsView from '../views/admin/AuthorityLetterRequestsView.vue';
 import CreditSaleEntryView from '../views/admin/CreditSaleEntryView.vue';
+import CreditSaleReturnsView from '../views/admin/CreditSaleReturnsView.vue';
 import SmsConfigView from '../views/admin/SmsConfigView.vue';
 import SmsBulkView from '../views/admin/SmsBulkView.vue';
 import SmsCampaignsView from '../views/admin/SmsCampaignsView.vue';
@@ -78,8 +82,10 @@ const routes = [
       { path: 'dashboard', name: 'customer-dashboard', component: CustomerDashboardView },
       { path: 'loan/:loanType/:loanId', name: 'customer-loan-detail', component: LoanDetailView, props: true },
       { path: 'payments', name: 'customer-payments', component: CustomerPaymentsView },
+      { path: 'motorcycles', name: 'customer-motorcycles', component: CustomerMotorcyclesView },
       { path: 'profile', name: 'customer-profile', component: ProfileView },
       { path: 'running-ledger', name: 'customer-running-ledger', component: RunningLedgerView },
+      { path: 'authority-letter', name: 'customer-authority-letter', component: AuthorityLetterRequestView },
     ],
   },
 
@@ -98,6 +104,7 @@ const routes = [
       { path: 'customer/:id/ledger', name: 'admin-customer-ledger', component: CustomerLedgerView, props: true, meta: { perm: 'view_customer_summary' } },
       { path: 'sales', name: 'admin-sales', component: SalesView, meta: { perm: 'view_sales' } },
       { path: 'credit-sale-entry', name: 'admin-credit-sale-entry', component: CreditSaleEntryView, meta: { perms: ['manage_finance_sales', 'view_sales'] } },
+      { path: 'credit-sale-returns', name: 'admin-credit-sale-returns', component: CreditSaleReturnsView, meta: { perms: ['manage_finance_sales', 'view_sales'] } },
       { path: 'payments', name: 'admin-payments', component: AdminPaymentsView, meta: { perm: 'view_payments' } },
       { path: 'inventory', name: 'admin-inventory', component: InventoryView, meta: { perm: 'view_inventory' } },
       { path: 'inventory/import', name: 'admin-inventory-import', component: InventoryImportView, meta: { perm: 'manage_inventory' } },
@@ -149,6 +156,7 @@ const routes = [
       { path: 'quotations', name: 'admin-quotations', component: QuotationsView, meta: { perm: 'view_quotations' } },
       { path: 'sales-reports', name: 'admin-sales-reports', component: SalesReportsView, meta: { perm: 'view_sales_reports' } },
       { path: 'print-document', name: 'admin-print-document', component: PrintDocumentView, meta: { perm: 'view_print_document' } },
+      { path: 'authority-letter-requests', name: 'admin-authority-letter-requests', component: AuthorityLetterRequestsView, meta: { perms: ['view_print_document', 'view_sales'] } },
 
       { path: 'sms-config', name: 'admin-sms-config', component: SmsConfigView, meta: { perms: ['view_sms', 'manage_sms'] } },
       { path: 'sms-bulk', name: 'admin-sms-bulk', component: SmsBulkView, meta: { perm: 'manage_sms' } },

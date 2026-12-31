@@ -428,6 +428,7 @@
         sub('/custom-admin/invoices', 'fa-file-invoice', 'All Invoices', false) +
         sub('/custom-admin/sales-reports', 'fa-chart-line', 'Sales Reports', false) +
         sub('/custom-admin/print-document', 'fa-print', 'Print Document', false) +
+        sub('/custom-admin/authority-letter-requests', 'fa-file-signature', 'Authority Letter Requests', false) +
         sub('/custom-admin/manage/customers', 'fa-address-book', 'Manage Customers', false)
       ),
       group('credit', 'fa-hand-holding-usd', 'Credit Sales', false,

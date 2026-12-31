@@ -6,6 +6,7 @@ from . import (
     api_views, api_crud_views, api_fbr_config_views, api_address_shortcode_views, api_invoice_views,
     api_staff_views, api_parity_views, api_credit_sale_views,
     api_inventory_scrape_views, api_organization_views,
+    api_authority_letter_views,
 )
 
 logger = logging.getLogger(__name__)
@@ -23,7 +24,9 @@ urlpatterns = [
     path('customer/loans/<str:loan_type>/<int:loan_id>/', api_views.customer_loan_detail_view, name='api_customer_loan_detail'),
     path('customer/payments/', api_views.customer_payments_view, name='api_customer_payments'),
     path('customer/profile/', api_views.customer_profile_view, name='api_customer_profile'),
+    path('customer/motorcycles/', api_views.customer_motorcycles_view, name='api_customer_motorcycles'),
     path('customer/running-ledger/', api_views.customer_running_ledger_view, name='api_customer_running_ledger'),
+    path('customer/authority-letter-requests/', api_authority_letter_views.customer_authority_letter_requests_view, name='api_customer_authority_letter_requests'),
 
     path('admin/dashboard/', api_views.admin_dashboard_view, name='api_admin_dashboard'),
     path('admin/customers/', api_views.admin_customers_view, name='api_admin_customers'),
@@ -133,6 +136,12 @@ urlpatterns = [
     path('admin/credit-sales/chassis/', api_credit_sale_views.credit_sale_chassis_view, name='api_credit_sale_chassis'),
     path('admin/credit-sales/', api_credit_sale_views.credit_sale_create_view, name='api_credit_sale_create'),
     path('admin/credit-accounts/activate/', api_credit_sale_views.credit_account_activate_view, name='api_credit_account_activate'),
+    path('admin/credit-returns/open/', api_credit_sale_views.credit_return_open_view, name='api_credit_return_open'),
+    path('admin/credit-returns/', api_credit_sale_views.credit_returns_view, name='api_credit_returns'),
+    path('admin/authority-letter-requests/unread/', api_authority_letter_views.admin_authority_letter_unread_view, name='api_admin_authority_letter_unread'),
+    path('admin/authority-letter-requests/issue-by-chassis/', api_authority_letter_views.admin_authority_letter_issue_by_chassis_view, name='api_admin_authority_letter_issue_by_chassis'),
+    path('admin/authority-letter-requests/', api_authority_letter_views.admin_authority_letter_requests_view, name='api_admin_authority_letter_requests'),
+    path('admin/authority-letter-requests/<int:pk>/issue/', api_authority_letter_views.admin_authority_letter_issue_view, name='api_admin_authority_letter_issue'),
 ]
 
 try:

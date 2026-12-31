@@ -22,7 +22,7 @@ from .forms import LoginForm
 from .models import (
     Customer, FinanceCreditSale, FinanceInstallment, FinanceLedger,
     Motorcycle, CreditSale, CreditSaleItem, BuyerLedger,
-    SpareLedgerTransaction,
+    SpareLedgerTransaction, Invoice,
 )
 
 
@@ -356,32 +356,223 @@ def customer_profile_view(request):
     return Response({'customer': _customer_payload(request.user.customer)})
 
 
+def _bike_key(chassis):
+    return str(chassis or '').strip().upper()
+
+
+def _blank_purchased_bike(chassis):
+    return {
+        'chassis': chassis,
+        'engine': '',
+        'model': '',
+        'make': '',
+        'color': '',
+        'year': None,
+        'sale_date': None,
+        'invoice_number': '',
+        'fbr_invoice_number': '',
+        'purchase_type': '',
+        'payment_mode': '',
+        'amount': 0,
+        'loan_type': None,
+        'loan_id': None,
+    }
+
+
+def _fill_purchased_bike(rec, **fields):
+    for key, value in fields.items():
+        if value in (None, ''):
+            continue
+        if key == 'sale_date':
+            if rec['sale_date'] is None or value < rec['sale_date']:
+                rec['sale_date'] = value
+            continue
+        if key == 'amount':
+            if not rec['amount']:
+                rec['amount'] = value
+            continue
+        if key == 'purchase_type':
+            rank = {'Finance': 3, 'Credit': 2, 'Cash': 1}
+            if rank.get(value, 0) >= rank.get(rec.get('purchase_type'), 0):
+                rec['purchase_type'] = value
+            continue
+        if not rec.get(key):
+            rec[key] = value
+
+
+def _apply_motorcycle_record(rec, motorcycle):
+    if not motorcycle:
+        return
+    model = getattr(motorcycle, 'product_model', None)
+    _fill_purchased_bike(
+        rec,
+        engine=motorcycle.engine_number or '',
+        model=(model.model_name if model else '') or '',
+        make=(model.make if model else '') or '',
+        color=motorcycle.color or '',
+        year=motorcycle.year,
+    )
+
+
+def _as_dt(value):
+    if value is None:
+        return dt.datetime.min.replace(tzinfo=dt.timezone.utc)
+    if getattr(value, 'tzinfo', None) is None:
+        return value.replace(tzinfo=dt.timezone.utc)
+    return value
+
+
+def _sort_sale_date(row):
+    return _as_dt(row.get('sale_date'))
+
+
+def _customer_purchased_motorcycles(customer_id):
+    from .credit_return_service import chassis_is_returned
+
+    bikes = {}
+
+    def rec_for(chassis):
+        key = _bike_key(chassis)
+        if not key:
+            return None
+        if key not in bikes:
+            bikes[key] = _blank_purchased_bike(key)
+        return bikes[key]
+
+    for loan in FinanceCreditSale.objects.filter(customer_id=customer_id).order_by('-sale_date'):
+        if chassis_is_returned(loan.chassis_no):
+            continue
+        rec = rec_for(loan.chassis_no)
+        if rec is None:
+            continue
+        _fill_purchased_bike(
+            rec,
+            engine=loan.engine_no or '',
+            model=loan.model or '',
+            sale_date=loan.sale_date,
+            purchase_type='Finance',
+            payment_mode='Finance',
+            amount=loan.credit_price or loan.cash_price or 0,
+            loan_type='finance',
+            loan_id=loan.id,
+        )
+
+    credit_items = CreditSaleItem.objects.filter(sale__customer_id=customer_id).select_related('sale')
+    for item in credit_items:
+        chassis = item.chassis_number or ''
+        if '#' in chassis or chassis_is_returned(chassis):
+            continue
+        rec = rec_for(item.chassis_number)
+        if rec is None:
+            continue
+        sale = item.sale
+        _fill_purchased_bike(
+            rec,
+            model=item.model or '',
+            color=item.color or '',
+            sale_date=sale.sale_date if sale else None,
+            purchase_type='Credit',
+            payment_mode='Credit',
+            amount=item.credit_price or item.cash_price or (sale.total_credit_price if sale else 0) or 0,
+            loan_type='old',
+            loan_id=sale.id if sale else None,
+        )
+
+    if bikes:
+        invoices = (
+            Invoice.objects.filter(customer_id=customer_id)
+            .prefetch_related('items__motorcycle')
+            .order_by('-datetime', '-id')
+        )
+        for inv in invoices:
+            for item in inv.items.all():
+                bike = item.motorcycle
+                rec = bikes.get(_bike_key(bike.chassis_number if bike else ''))
+                if rec is None:
+                    continue
+                _fill_purchased_bike(
+                    rec,
+                    invoice_number=inv.invoice_number or '',
+                    fbr_invoice_number=inv.fbr_invoice_number or '',
+                    model=item.item_name or '',
+                )
+
+        stock = Motorcycle.objects.filter(chassis_number__in=list(bikes.keys())).select_related('product_model')
+        by_chassis = {_bike_key(m.chassis_number): m for m in stock}
+        for key, rec in bikes.items():
+            _apply_motorcycle_record(rec, by_chassis.get(key))
+
+    rows = [
+        row for row in bikes.values()
+        if (row.get('purchase_type') or '') in ('Credit', 'Finance')
+    ]
+    rows.sort(key=_sort_sale_date, reverse=True)
+    return rows
+
+
+@api_view(['GET'])
+@authentication_classes([CustomerSessionAuthentication])
+@permission_classes([IsCustomer])
+def customer_motorcycles_view(request):
+    customer = request.user.customer
+    motorcycles = _customer_purchased_motorcycles(customer.id)
+    return Response({
+        'customer': _customer_payload(customer),
+        'motorcycles': motorcycles,
+        'total': len(motorcycles),
+    })
+
+
 @api_view(['GET'])
 @authentication_classes([CustomerSessionAuthentication])
 @permission_classes([IsCustomer])
 def customer_running_ledger_view(request):
     customer_id = request.user.customer.id
     finance_sales = FinanceCreditSale.objects.filter(customer_id=customer_id)
-    finance_ledger = FinanceLedger.objects.filter(sale__in=finance_sales).order_by('entry_date', 'id')
-    old_ledger = BuyerLedger.objects.filter(customer_id=customer_id).order_by('date', 'id')
+    finance_ledger = FinanceLedger.objects.filter(sale__in=finance_sales).order_by('entry_date', 'created_at', 'id')
+    old_ledger = BuyerLedger.objects.filter(customer_id=customer_id).order_by('date', 'created_at', 'id')
 
     all_entries = []
     for e in finance_ledger:
-        all_entries.append({'type': 'finance', 'date': e.entry_date, 'id': e.id, 'description': e.description, 'debit': e.debit, 'credit': e.credit})
+        all_entries.append({
+            'type': 'finance', 'date': e.entry_date, 'id': e.id,
+            'description': e.description, 'debit': e.debit, 'credit': e.credit,
+            'created_at': e.created_at,
+        })
     for e in old_ledger:
-        all_entries.append({'type': 'old', 'date': e.date, 'id': e.id, 'description': e.description, 'debit': e.debit, 'credit': e.credit})
-    all_entries.sort(key=lambda x: (x['date'], x['id']))
+        all_entries.append({
+            'type': 'old', 'date': e.date, 'id': e.id,
+            'description': e.description, 'debit': e.debit, 'credit': e.credit,
+            'created_at': e.created_at,
+        })
+    all_entries.sort(key=lambda x: (
+        _as_dt(x['date']),
+        _as_dt(x.get('created_at')),
+        0 if x.get('type') == 'old' else 1,
+        x.get('id') or 0,
+    ))
 
     balance = 0.0
     total_paid = 0.0
+    total_debit = 0.0
+    total_credit = 0.0
     ledger_with_balance = []
     for e in all_entries:
         balance += e['debit'] - e['credit']
+        total_debit += e['debit'] or 0
+        total_credit += e['credit'] or 0
         if e['credit'] > 0:
             total_paid += e['credit']
-        ledger_with_balance.append({**e, 'running_balance': balance})
+        row = {k: v for k, v in e.items() if k != 'created_at'}
+        ledger_with_balance.append({**row, 'running_balance': balance})
 
-    return Response({'ledger_with_balance': ledger_with_balance, 'total_paid': total_paid})
+    return Response({
+        'ledger_with_balance': ledger_with_balance,
+        'total_paid': total_paid,
+        'total_debit': total_debit,
+        'total_credit': total_credit,
+        'credit_minus_debit': total_credit - total_debit,
+    })
 
 
 # --- Admin ---------------------------------------------------------------
