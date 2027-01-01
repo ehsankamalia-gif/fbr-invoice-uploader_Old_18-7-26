@@ -1,5 +1,7 @@
 """Record Old Running Credit payments the same way the desktop recovery form does."""
 
+import calendar
+import datetime as dt
 import logging
 import re
 
@@ -9,7 +11,7 @@ from django.utils import timezone
 
 from .db_utils import refresh_pk_after_insert
 from .finance_installment_service import PAYMENT_MODES, _as_datetime, _money
-from .models import BuyerLedger, CreditPayment, CreditSale, Customer
+from .models import BuyerLedger, CreditPayment, CreditSale, CreditSaleItem, Customer, Motorcycle
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +28,66 @@ def buyer_old_credit_summary(customer_id):
         'open_sales': open_sales,
         'has_old_credit': open_sales > 0 or last is not None,
     }
+
+
+def _add_months(source, months):
+    month_index = source.month - 1 + int(months or 0)
+    year = source.year + month_index // 12
+    month = month_index % 12 + 1
+    last_day = calendar.monthrange(year, month)[1]
+    return source.replace(year=year, month=month, day=min(source.day, last_day))
+
+
+def customer_active_old_accounts(customer_id):
+    """Open old running-credit sales for the installment recovery table."""
+    sales = list(
+        CreditSale.objects.filter(customer_id=customer_id, remaining_amount__gt=0)
+        .exclude(status=CreditSale.CLOSED)
+        .order_by('-sale_date', '-id')
+    )
+    if not sales:
+        return []
+    sale_ids = [sale.id for sale in sales]
+    items_by_sale = {}
+    chassis_numbers = []
+    for item in CreditSaleItem.objects.filter(sale_id__in=sale_ids).order_by('id'):
+        items_by_sale.setdefault(item.sale_id, []).append(item)
+        if item.chassis_number:
+            chassis_numbers.append(item.chassis_number)
+    engines = {
+        bike.chassis_number: bike.engine_number or ''
+        for bike in Motorcycle.objects.filter(chassis_number__in=chassis_numbers)
+    }
+    rows = []
+    for sale in sales:
+        items = items_by_sale.get(sale.id, [])
+        models = [item.model for item in items if item.model]
+        chassis = [item.chassis_number for item in items if item.chassis_number]
+        engine_values = [engines.get(number) or 'N/A' for number in chassis]
+        sale_moment = sale.sale_date
+        if sale_moment and timezone.is_aware(sale_moment):
+            sale_moment = timezone.localtime(sale_moment)
+        sale_day = sale_moment.date() if hasattr(sale_moment, 'date') else sale_moment
+        due_day = _add_months(sale_day, sale.duration_months) + dt.timedelta(days=int(sale.duration_days or 0))
+        credit = float(sale.total_credit_price or 0)
+        remaining = float(sale.remaining_amount or 0)
+        rows.append({
+            'id': f'OLD-{sale.id}',
+            'kind': 'old',
+            'sale_pk': sale.id,
+            'sale_id': f'OLD-{sale.id}',
+            'customer_id': sale.customer_id,
+            'model': ', '.join(models),
+            'chassis_no': ', '.join(chassis),
+            'engine_no': ', '.join(engine_values) if engine_values else 'N/A',
+            'sale_date': sale.sale_date.isoformat() if sale.sale_date else None,
+            'due_date': due_day.isoformat(),
+            'credit_price': credit,
+            'paid_amount': credit - remaining,
+            'remaining_balance': remaining,
+            'status': sale.status,
+        })
+    return rows
 
 
 def _normalize_pk_mobile(phone):

@@ -77,11 +77,26 @@
     setVueHidden(false);
   }
 
-  function bikeOptions(bikes, selected) {
+  function chassisKey(value) {
+    return String(value || '').trim().toUpperCase();
+  }
+
+  function requestedSet(list) {
+    var set = {};
+    (list || []).forEach(function (chassis) {
+      var key = chassisKey(chassis);
+      if (key) set[key] = true;
+    });
+    return set;
+  }
+
+  function bikeOptions(bikes, selected, requested) {
+    var taken = requestedSet(requested);
     return ['<option value="">Select chassis</option>'].concat((bikes || []).map(function (bike) {
       var ch = bike.chassis || '';
-      var label = ch + (bike.model ? (' · ' + bike.model) : '');
-      return '<option value="' + escapeHtml(ch) + '"' + (ch === selected ? ' selected' : '') + '>' + escapeHtml(label) + '</option>';
+      var already = !!taken[chassisKey(ch)];
+      var label = ch + (bike.model ? (' · ' + bike.model) : '') + (already ? ' · already requested' : '');
+      return '<option value="' + escapeHtml(ch) + '"' + (ch === selected ? ' selected' : '') + (already ? ' disabled' : '') + '>' + escapeHtml(label) + '</option>';
     })).join('');
   }
 
@@ -195,14 +210,44 @@
     document.body.appendChild(wrap);
   }
 
+  function toUppercasePreserving(raw) {
+    return Array.from(String(raw || '')).map(function (ch) {
+      return /[A-Za-z]/.test(ch) ? ch.toUpperCase() : ch;
+    }).join('');
+  }
+
+  function formatNameValue(raw) {
+    return toUppercasePreserving(String(raw || '').replace(/[^A-Za-z ]/g, ''));
+  }
+
+  function formatAddressValue(raw) {
+    return toUppercasePreserving(raw);
+  }
+
+  function formatPhoneValue(raw) {
+    return String(raw || '').replace(/\D/g, '').slice(0, 11);
+  }
+
+  function letterCount(text) {
+    return Array.from(String(text || '')).filter(function (ch) { return /[A-Za-z]/.test(ch); }).length;
+  }
+
+  function applicantError(payload) {
+    if (letterCount(payload.name) < 3) return 'Name must be at least 3 letters.';
+    if (letterCount(payload.father_name) < 3) return 'Father name must be at least 3 letters.';
+    if (!(payload.address || '').trim()) return 'Address is required.';
+    if (payload.phone && !/^03\d{9}$/.test(payload.phone)) return 'Format must be 03XXXXXXXXX.';
+    return '';
+  }
+
   function formValues(root) {
     return {
       chassis_number: (root.querySelector('#al-chassis') || {}).value || '',
       engine_number: (root.querySelector('#al-engine') || {}).value || '',
-      name: (root.querySelector('#al-name') || {}).value || '',
-      father_name: (root.querySelector('#al-father') || {}).value || '',
-      address: (root.querySelector('#al-address') || {}).value || '',
-      phone: (root.querySelector('#al-phone') || {}).value || '',
+      name: formatNameValue((root.querySelector('#al-name') || {}).value || ''),
+      father_name: formatNameValue((root.querySelector('#al-father') || {}).value || ''),
+      address: formatAddressValue((root.querySelector('#al-address') || {}).value || ''),
+      phone: formatPhoneValue((root.querySelector('#al-phone') || {}).value || ''),
     };
   }
 
@@ -215,7 +260,6 @@
 
   function pageHtml(state) {
     var bikes = state.bikes || [];
-    var customer = state.customer || {};
     var selected = state.form && state.form.chassis_number
       ? state.form.chassis_number
       : (bikes.length === 1 ? (bikes[0].chassis || '') : '');
@@ -223,30 +267,33 @@
     var form = state.form || {
       chassis_number: selected,
       engine_number: bike.engine || '',
-      name: customer.name || '',
-      father_name: customer.father_name || '',
-      address: customer.address || '',
-      phone: customer.phone || '',
+      name: '',
+      father_name: '',
+      address: '',
+      phone: '',
     };
+    var requested = state.requested_chassis || ((state.requests || []).map(function (row) { return row.chassis_number; }));
+    var alreadyRequested = !!requestedSet(requested)[chassisKey(form.chassis_number || selected)];
     var formBlock = !bikes.length
       ? '<p class="mb-6 p-4 bg-yellow-50 text-yellow-800 rounded-lg">Authority letters can be requested only for motorcycles on your credit account.</p>'
       : [
         '<form id="al-form" class="bg-white rounded-xl p-6 card-shadow mb-8">',
+        alreadyRequested ? '<p class="mb-5 p-4 bg-yellow-50 text-yellow-800 rounded-lg">A request for ' + escapeHtml(form.chassis_number || selected) + ' has already been sent. The same chassis cannot be requested again.</p>' : '',
         '  <div class="grid grid-cols-1 md:grid-cols-2 gap-5">',
         '    <div><label class="block text-sm font-semibold text-gray-700 mb-2">Chassis number</label>',
-        '      <select id="al-chassis" required class="w-full px-4 py-3 border border-gray-300 rounded-lg">' + bikeOptions(bikes, form.chassis_number || selected) + '</select></div>',
+        '      <select id="al-chassis" required class="w-full px-4 py-3 border border-gray-300 rounded-lg">' + bikeOptions(bikes, form.chassis_number || selected, requested) + '</select></div>',
         '    <div><label class="block text-sm font-semibold text-gray-700 mb-2">Engine number</label>',
         '      <input id="al-engine" type="text" required class="w-full px-4 py-3 border border-gray-300 rounded-lg uppercase" value="' + escapeHtml(form.engine_number || bike.engine || '') + '" /></div>',
         '    <div><label class="block text-sm font-semibold text-gray-700 mb-2">Name</label>',
-        '      <input id="al-name" type="text" required class="w-full px-4 py-3 border border-gray-300 rounded-lg" value="' + escapeHtml(form.name || '') + '" /></div>',
+        '      <input id="al-name" type="text" required maxlength="150" autocomplete="off" placeholder="E.G. MUHAMMAD ALI" class="w-full px-4 py-3 border border-gray-300 rounded-lg uppercase" value="' + escapeHtml(formatNameValue(form.name || '')) + '" /></div>',
         '    <div><label class="block text-sm font-semibold text-gray-700 mb-2">Father name</label>',
-        '      <input id="al-father" type="text" required class="w-full px-4 py-3 border border-gray-300 rounded-lg" value="' + escapeHtml(form.father_name || '') + '" /></div>',
+        '      <input id="al-father" type="text" required maxlength="150" autocomplete="off" placeholder="E.G. AHMED KHAN" class="w-full px-4 py-3 border border-gray-300 rounded-lg uppercase" value="' + escapeHtml(formatNameValue(form.father_name || '')) + '" /></div>',
         '    <div class="md:col-span-2"><label class="block text-sm font-semibold text-gray-700 mb-2">Address</label>',
-        '      <textarea id="al-address" rows="2" required class="w-full px-4 py-3 border border-gray-300 rounded-lg">' + escapeHtml(form.address || '') + '</textarea></div>',
+        '      <textarea id="al-address" rows="2" required maxlength="255" placeholder="E.G. LARY ADA RAJANA ROAD KAMALIA" class="w-full px-4 py-3 border border-gray-300 rounded-lg uppercase">' + escapeHtml(formatAddressValue(form.address || '')) + '</textarea></div>',
         '    <div><label class="block text-sm font-semibold text-gray-700 mb-2">Phone number <span class="font-normal text-gray-500">(optional)</span></label>',
-        '      <input id="al-phone" type="text" class="w-full px-4 py-3 border border-gray-300 rounded-lg" value="' + escapeHtml(form.phone || '') + '" /></div>',
+        '      <input id="al-phone" type="text" inputmode="numeric" maxlength="11" autocomplete="off" placeholder="03XXXXXXXXX" class="w-full px-4 py-3 border border-gray-300 rounded-lg" value="' + escapeHtml(formatPhoneValue(form.phone || '')) + '" /></div>',
         '  </div>',
-        '  <button type="submit" class="mt-6 px-6 py-3 bg-blue-600 text-white font-semibold rounded-lg" ' + (saving ? 'disabled' : '') + '><i class="fas fa-paper-plane mr-2"></i>' + (saving ? 'Sending…' : 'Send request') + '</button>',
+        '  <button type="submit" class="mt-6 px-6 py-3 bg-blue-600 text-white font-semibold rounded-lg" ' + ((saving || alreadyRequested) ? 'disabled' : '') + '><i class="fas fa-paper-plane mr-2"></i>' + (saving ? 'Sending…' : 'Send request') + '</button>',
         '</form>',
       ].join('');
     return [
@@ -282,15 +329,66 @@
     if (chassis) {
       chassis.addEventListener('change', function () {
         fillEngineFromChassis(root, state.bikes || []);
+        var payload = formValues(root);
+        renderPage({
+          loading: false,
+          customer: state.customer || {},
+          bikes: state.bikes || [],
+          requests: state.requests || [],
+          requested_chassis: state.requested_chassis || [],
+          form: payload,
+          message: '',
+          error: '',
+        });
       });
     }
+    function bindFormat(selector, format) {
+      var el = root.querySelector(selector);
+      if (!el) return;
+      el.addEventListener('input', function () {
+        var next = format(el.value);
+        if (next !== el.value) el.value = next;
+      });
+    }
+    bindFormat('#al-name', formatNameValue);
+    bindFormat('#al-father', formatNameValue);
+    bindFormat('#al-address', formatAddressValue);
+    bindFormat('#al-phone', formatPhoneValue);
     var form = root.querySelector('#al-form');
     if (!form) return;
     form.addEventListener('submit', function (event) {
       event.preventDefault();
       if (saving) return;
-      saving = true;
       var payload = formValues(root);
+      var requested = (dataCache && dataCache.requested_chassis) || state.requested_chassis || [];
+      if (requestedSet(requested)[chassisKey(payload.chassis_number)]) {
+        renderPage({
+          loading: false,
+          customer: (dataCache && dataCache.customer) || {},
+          bikes: (dataCache && dataCache.bikes) || state.bikes || [],
+          requests: (dataCache && dataCache.requests) || state.requests || [],
+          requested_chassis: requested,
+          form: payload,
+          message: '',
+          error: 'A request for ' + chassisKey(payload.chassis_number) + ' has already been sent. The same chassis cannot be requested again.',
+        });
+        return;
+      }
+      var invalid = applicantError(payload);
+      if (invalid) {
+        renderPage({
+          loading: false,
+          customer: (dataCache && dataCache.customer) || {},
+          bikes: (dataCache && dataCache.bikes) || state.bikes || [],
+          requests: (dataCache && dataCache.requests) || state.requests || [],
+          requested_chassis: (dataCache && dataCache.requested_chassis) || state.requested_chassis || [],
+          form: payload,
+          message: '',
+          error: invalid,
+        });
+        return;
+      }
+      saving = true;
       fetch('/api/v1/customer/authority-letter-requests/', {
         method: 'POST',
         credentials: 'same-origin',
@@ -305,13 +403,22 @@
         saving = false;
         dataCache = dataCache || {};
         dataCache.requests = body.requests || [];
-        dataCache.form = payload;
+        dataCache.requested_chassis = body.requested_chassis || dataCache.requested_chassis || [];
+        dataCache.form = {
+          chassis_number: payload.chassis_number,
+          engine_number: payload.engine_number,
+          name: '',
+          father_name: '',
+          address: '',
+          phone: '',
+        };
         renderPage({
           loading: false,
           customer: dataCache.customer,
           bikes: dataCache.bikes,
           requests: dataCache.requests,
-          form: payload,
+          requested_chassis: dataCache.requested_chassis,
+          form: dataCache.form,
           message: body.message,
           error: '',
         });
@@ -326,6 +433,7 @@
           customer: (dataCache && dataCache.customer) || {},
           bikes: (dataCache && dataCache.bikes) || [],
           requests: (dataCache && dataCache.requests) || [],
+          requested_chassis: (dataCache && dataCache.requested_chassis) || [],
           form: payload,
           message: '',
           error: (err && err.message) || 'Could not send this request.',
@@ -365,6 +473,7 @@
           customer: data.customer || {},
           bikes: data.bikes || [],
           requests: data.requests || [],
+          requested_chassis: data.requested_chassis || [],
           form: null,
           message: '',
           error: '',

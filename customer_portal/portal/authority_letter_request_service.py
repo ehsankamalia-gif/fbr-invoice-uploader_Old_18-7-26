@@ -44,6 +44,15 @@ def list_customer_requests(customer_id):
     return [serialize_request(row) for row in rows]
 
 
+def requested_chassis_for(customer_id):
+    seen = []
+    for chassis in AuthorityLetterRequest.objects.filter(customer_id=customer_id).values_list('chassis_number', flat=True):
+        key = (chassis or '').strip().upper()
+        if key and key not in seen:
+            seen.append(key)
+    return seen
+
+
 def list_admin_requests():
     return [serialize_request(row) for row in AuthorityLetterRequest.objects.all()[:200]]
 
@@ -60,36 +69,40 @@ def create_request(customer, data):
         raise ValueError('Sign in to request an authority letter.')
     chassis = (data.get('chassis_number') or data.get('chassis') or '').strip().upper()
     engine = (data.get('engine_number') or data.get('engine') or '').strip().upper()
-    name = (data.get('name') or '').strip()
-    father = (data.get('father_name') or '').strip()
-    address = (data.get('address') or '').strip()
-    phone = (data.get('phone') or '').strip()
+    name = ''.join(ch for ch in (data.get('name') or '') if ch.isalpha() or ch.isspace()).strip().upper()
+    father = ''.join(ch for ch in (data.get('father_name') or '') if ch.isalpha() or ch.isspace()).strip().upper()
+    address = (data.get('address') or '').strip().upper()
+    phone = ''.join(ch for ch in (data.get('phone') or '') if ch.isdigit())
     if not chassis:
         raise ValueError('Chassis number is required.')
     if not engine:
         raise ValueError('Engine number is required.')
-    if not name:
+    name_letters = sum(1 for ch in name if ch.isalpha())
+    if name_letters == 0:
         raise ValueError('Name is required.')
-    if not father:
+    if name_letters < 3 or not all(ch.isalpha() or ch.isspace() for ch in name):
+        raise ValueError('Name must be at least 3 letters.')
+    father_letters = sum(1 for ch in father if ch.isalpha())
+    if father_letters == 0:
         raise ValueError('Father name is required.')
+    if father_letters < 3 or not all(ch.isalpha() or ch.isspace() for ch in father):
+        raise ValueError('Father name must be at least 3 letters.')
     if not address:
         raise ValueError('Address is required.')
     if len(name) > 150 or len(father) > 150:
         raise ValueError('Name is too long.')
     if len(address) > 255:
         raise ValueError('Address is too long.')
-    if len(phone) > 20:
-        raise ValueError('Phone number is too long.')
+    if phone and (len(phone) != 11 or not phone.startswith('03')):
+        raise ValueError('Format must be 03XXXXXXXXX.')
     bike = bike_for_chassis(customer.id, chassis)
     if bike is None:
         raise ValueError('This chassis is not on your credit account.')
-    pending = AuthorityLetterRequest.objects.filter(
-        customer_id=customer.id,
+    already_sent = AuthorityLetterRequest.objects.filter(
         chassis_number__iexact=chassis,
-        status=AuthorityLetterRequest.PENDING,
     ).exists()
-    if pending:
-        raise ValueError(f'A request for {chassis} is already waiting with the office.')
+    if already_sent:
+        raise ValueError(f'A request for {chassis} has already been sent. The same chassis cannot be requested again.')
     row = AuthorityLetterRequest(
         customer_id=customer.id,
         customer_account_name=(customer.name or '')[:100],

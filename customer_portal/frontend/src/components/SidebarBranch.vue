@@ -1,5 +1,5 @@
 <script setup>
-import { inject } from 'vue';
+import { computed, inject } from 'vue';
 
 defineOptions({ name: 'SidebarBranch' });
 
@@ -12,6 +12,11 @@ defineProps({
 const menu = inject('sidebarMenu');
 const collapsed = menu.collapsed;
 const dragOverKey = menu.dragOverKey;
+const authorityUnread = computed(() => {
+  const value = menu.authorityUnread;
+  const count = value && typeof value === 'object' && 'value' in value ? value.value : value;
+  return Number(count || 0);
+});
 
 function sectionFor(parentKey) {
   return parentKey === 'main' ? 'main' : `child:${parentKey}`;
@@ -40,11 +45,16 @@ function flatLinks(list) {
       v-for="link in flatLinks(items)"
       :key="link.routeName"
       :to="{ name: link.routeName }"
-      class="sidebar-link flex items-center justify-center px-2 py-3 rounded-lg mb-2"
+      class="sidebar-link relative flex items-center justify-center px-2 py-3 rounded-lg mb-2"
       :class="{ 'active bg-white/15': menu.route.name === link.routeName }"
       :title="link.label"
     >
       <i :class="link.icon"></i>
+      <span
+        v-if="link.routeName === 'admin-authority-letter-requests' && authorityUnread > 0"
+        data-al-badge
+        class="al-nav-badge al-nav-badge-collapsed"
+      >{{ authorityUnread }}</span>
     </router-link>
   </template>
   <template v-else>
@@ -95,7 +105,7 @@ function flatLinks(list) {
       </div>
       <div
         v-else-if="item.routeName && menu.canNav(item)"
-        class="sidebar-item flex items-center rounded-lg mb-1"
+        class="sidebar-item flex items-center min-w-0 rounded-lg mb-1"
         :class="{
           'sidebar-sub-item': depth > 0,
           'ring-1 ring-white/50': dragOverKey === menu.menuItemKey(item),
@@ -114,10 +124,16 @@ function flatLinks(list) {
         ><i class="fas fa-grip-vertical text-xs"></i></span>
         <router-link
           :to="{ name: item.routeName }"
-          class="sidebar-link flex-1 flex items-center pr-4 py-2 rounded-lg"
+          class="sidebar-link flex-1 min-w-0 flex items-center pr-2 py-2 rounded-lg"
           :class="[depth ? 'sidebar-sub-link text-sm' : 'sidebar-root-link py-3', { 'active bg-white/15': menu.route.name === item.routeName }]"
         >
-          <i :class="[item.icon, depth ? 'w-5 mr-2' : 'w-6 mr-3']"></i>{{ item.label }}
+          <i :class="[item.icon, depth ? 'w-5 mr-2 shrink-0' : 'w-6 mr-3 shrink-0']"></i>
+          <span class="min-w-0 flex-1 leading-snug">{{ item.label }}</span>
+          <span
+            v-if="item.routeName === 'admin-authority-letter-requests' && authorityUnread > 0"
+            data-al-badge
+            class="al-nav-badge"
+          >{{ authorityUnread }}</span>
         </router-link>
       </div>
       <a

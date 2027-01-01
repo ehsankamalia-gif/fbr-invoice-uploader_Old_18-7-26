@@ -21,7 +21,9 @@ from .finance_installment_service import (
     create_finance_installment, customer_active_accounts, serialize_account,
     delete_finance_installment, update_finance_installment,
 )
-from .old_credit_payment_service import buyer_old_credit_summary, create_old_credit_payment
+from .old_credit_payment_service import (
+    buyer_old_credit_summary, create_old_credit_payment, customer_active_old_accounts,
+)
 from .schema_ensure import ensure_finance_installment_adjustment_columns
 from .models import (
     Customer, Invoice, ProductModel, Motorcycle, FinanceCreditSale,
@@ -335,6 +337,7 @@ def finance_installment_accounts_view(request):
             accounts.insert(0, serialize_account(sale))
     return Response({
         'accounts': accounts,
+        'old_accounts': customer_active_old_accounts(customer_id),
         'old_credit': buyer_old_credit_summary(customer_id),
     })
 

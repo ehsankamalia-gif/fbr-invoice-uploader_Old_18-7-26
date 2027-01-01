@@ -20,6 +20,8 @@ import CustomersView from '../views/admin/CustomersView.vue';
 import CustomerDetailView from '../views/admin/CustomerDetailView.vue';
 import CustomerLedgerView from '../views/admin/CustomerLedgerView.vue';
 import SalesView from '../views/admin/SalesView.vue';
+import SaleDetailView from '../views/admin/SaleDetailView.vue';
+import CreditSaleDashboardView from '../views/admin/CreditSaleDashboardView.vue';
 import AdminPaymentsView from '../views/admin/PaymentsView.vue';
 import InventoryView from '../views/admin/InventoryView.vue';
 import InventoryImportView from '../views/admin/InventoryImportView.vue';
@@ -102,7 +104,9 @@ const routes = [
       { path: 'customer-summary', redirect: { name: 'admin-customers' } },
       { path: 'customer/:id', name: 'admin-customer-detail', component: CustomerDetailView, props: true, meta: { perm: 'view_customer_summary' } },
       { path: 'customer/:id/ledger', name: 'admin-customer-ledger', component: CustomerLedgerView, props: true, meta: { perm: 'view_customer_summary' } },
+      { path: 'credit-sale-dashboard', name: 'admin-credit-sale-dashboard', component: CreditSaleDashboardView, meta: { perm: 'view_sales' } },
       { path: 'sales', name: 'admin-sales', component: SalesView, meta: { perm: 'view_sales' } },
+      { path: 'sales/:kind/:id', name: 'admin-sale-detail', component: SaleDetailView, props: true, meta: { perm: 'view_sales' } },
       { path: 'credit-sale-entry', name: 'admin-credit-sale-entry', component: CreditSaleEntryView, meta: { perms: ['manage_finance_sales', 'view_sales'] } },
       { path: 'credit-sale-returns', name: 'admin-credit-sale-returns', component: CreditSaleReturnsView, meta: { perms: ['manage_finance_sales', 'view_sales'] } },
       { path: 'payments', name: 'admin-payments', component: AdminPaymentsView, meta: { perm: 'view_payments' } },

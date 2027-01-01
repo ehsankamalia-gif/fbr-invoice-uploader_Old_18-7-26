@@ -432,6 +432,7 @@
         sub('/custom-admin/manage/customers', 'fa-address-book', 'Manage Customers', false)
       ),
       group('credit', 'fa-hand-holding-usd', 'Credit Sales', false,
+        sub('/custom-admin/credit-sale-dashboard', 'fa-chart-pie', 'Credit Sale Dashboard', false) +
         sub('/custom-admin/credit-sale-entry', 'fa-plus-circle', 'New Credit Sale', false) +
         sub('/custom-admin/sales', 'fa-shopping-cart', 'Credit Sales List', false) +
         sub('/custom-admin/payments', 'fa-credit-card', 'Payments', false) +

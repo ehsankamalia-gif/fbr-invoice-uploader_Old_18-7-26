@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { searchCreditBuyers, getCreditChassisStock, createCreditSale } from '../../api/creditSale';
 import { formatMoney } from '../../utils/format';
 
@@ -120,7 +120,18 @@ const motorcycleRowsComplete = computed(() => form.items.every(motorcycleRowComp
 const canAddItem = computed(() => !isAdvanced.value && !isCustomer.value && motorcycleRowsComplete.value);
 
 const totalCredit = computed(() => form.items.reduce((sum, item) => sum + (Number(item.credit_price) || 0), 0));
-const remaining = computed(() => totalCredit.value - (Number(form.advance) || 0));
+const advanceAmount = computed(() => Number(form.advance) || 0);
+const advanceExceedsPrice = computed(() => advanceAmount.value - totalCredit.value > 0.001);
+const advanceError = computed(() => (
+  advanceExceedsPrice.value
+    ? `Advance cannot be greater than the total price of the bike purchased (Rs. ${formatMoney(totalCredit.value)}).`
+    : ''
+));
+const remaining = computed(() => totalCredit.value - advanceAmount.value);
+
+watch(advanceExceedsPrice, (exceeds) => {
+  if (!exceeds && error.value.startsWith('Advance cannot be greater')) error.value = '';
+});
 const installmentLabel = computed(() => {
   if (!isAdvanced.value) return 'Rs. 0.00';
   if (durationParts.value.error) return 'Invalid Duration';
@@ -414,6 +425,10 @@ async function submit() {
     error.value = durationParts.value.error;
     return;
   }
+  if (advanceExceedsPrice.value) {
+    error.value = advanceError.value;
+    return;
+  }
   saving.value = true;
   try {
     const result = await createCreditSale({
@@ -602,9 +617,14 @@ onBeforeUnmount(() => {
             <select v-model="form.advance_mode" class="border rounded px-2 py-2">
               <option v-for="mode in ADVANCE_MODES" :key="mode" :value="mode">{{ mode }}</option>
             </select>
-            <input v-model="form.advance" class="w-28 border rounded px-2 py-2 text-right" />
+            <input
+              v-model="form.advance"
+              class="w-28 border rounded px-2 py-2 text-right"
+              :class="advanceExceedsPrice ? 'border-red-500' : ''"
+            />
           </div>
         </div>
+        <p v-if="advanceError" class="text-sm text-red-600">{{ advanceError }}</p>
         <div class="flex justify-between text-red-600 font-semibold">
           <span>Net Remaining Balance</span>
           <span>Rs. {{ formatMoney(remaining) }}</span>

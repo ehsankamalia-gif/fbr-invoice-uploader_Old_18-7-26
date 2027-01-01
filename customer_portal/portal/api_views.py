@@ -794,9 +794,16 @@ def admin_customer_ledger_view(request, customer_id):
 
 @api_view(['GET'])
 @permission_classes([HasPortalPermission('view_sales')])
+def admin_credit_sale_dashboard_view(request):
+    from .credit_sale_dashboard_service import credit_sale_dashboard
+    return Response(credit_sale_dashboard())
+
+
+@api_view(['GET'])
+@permission_classes([HasPortalPermission('view_sales')])
 def admin_sales_view(request):
     finance_sales = FinanceCreditSale.objects.select_related('customer').order_by('-sale_date')
-    old_sales = CreditSale.objects.select_related('customer').order_by('-sale_date')
+    old_sales = CreditSale.objects.select_related('customer').prefetch_related('creditsaleitem_set').order_by('-sale_date')
 
     all_sales = []
     for sale in finance_sales:
@@ -806,13 +813,134 @@ def admin_sales_view(request):
             'remaining_balance': sale.remaining_balance, 'sale_date': sale.sale_date,
         })
     for sale in old_sales:
+        chassis = ', '.join(
+            item.chassis_number for item in sale.creditsaleitem_set.all() if item.chassis_number
+        )
         all_sales.append({
             'type': 'Old', 'id': sale.id, 'sale_id': None, 'customer_name': sale.customer.name,
-            'chassis_no': None, 'status': sale.status,
+            'chassis_no': chassis or None, 'status': sale.status,
             'remaining_balance': sale.remaining_amount, 'sale_date': sale.sale_date,
         })
     all_sales.sort(key=lambda x: x['sale_date'], reverse=True)
     return Response({'sales': all_sales})
+
+
+def _motorcycle_lookup(chassis_numbers):
+    found = {}
+    if not chassis_numbers:
+        return found
+    for bike in Motorcycle.objects.filter(chassis_number__in=chassis_numbers):
+        found[bike.chassis_number] = bike
+    return found
+
+
+def _ledger_rows(entries, date_attr):
+    rows = []
+    for entry in entries:
+        rows.append({
+            'date': getattr(entry, date_attr),
+            'description': entry.description or '',
+            'debit': entry.debit or 0,
+            'credit': entry.credit or 0,
+            'balance': entry.balance or 0,
+        })
+    return rows
+
+
+@api_view(['GET'])
+@permission_classes([HasPortalPermission('view_sales')])
+def admin_sale_detail_view(request, kind, sale_id):
+    kind = (kind or '').strip().lower()
+    if kind == 'finance':
+        sale = FinanceCreditSale.objects.select_related('customer').filter(id=sale_id).first()
+        if sale is None:
+            return Response({'detail': 'Credit sale was not found.'}, status=404)
+        bike = Motorcycle.objects.filter(chassis_number=sale.chassis_no).first()
+        ledger = FinanceLedger.objects.filter(sale=sale).order_by('entry_date', 'id')
+        customer = sale.customer
+        return Response({
+            'type': 'Finance',
+            'kind': 'finance',
+            'id': sale.id,
+            'sale_id': sale.sale_id,
+            'status': sale.status,
+            'sale_date': sale.sale_date,
+            'due_date': sale.due_date,
+            'duration_months': sale.duration_months,
+            'duration_days': sale.duration_days,
+            'customer': {
+                'id': customer.id if customer else None,
+                'name': sale.customer_name or (customer.name if customer else ''),
+                'phone': customer.phone if customer else '',
+                'cnic': customer.cnic if customer else '',
+                'buyer_type': 'Dealer' if customer and customer.type == Customer.DEALER else 'Customer',
+            },
+            'cash_price': sale.cash_price,
+            'credit_price': sale.credit_price,
+            'advance': sale.down_payment,
+            'advance_mode': sale.down_payment_method,
+            'remaining': sale.remaining_balance,
+            'installment_amount': sale.installment_amount,
+            'notes': sale.notes or '',
+            'items': [{
+                'chassis_number': sale.chassis_no,
+                'model': sale.model or '',
+                'color': (bike.color if bike else '') or '',
+                'engine_no': sale.engine_no or (bike.engine_number if bike else '') or '',
+                'cash_price': sale.cash_price,
+                'credit_price': sale.credit_price,
+            }],
+            'ledger': _ledger_rows(ledger, 'entry_date'),
+        })
+
+    if kind != 'old':
+        return Response({'detail': 'Credit sale was not found.'}, status=404)
+
+    sale = CreditSale.objects.select_related('customer').filter(id=sale_id).first()
+    if sale is None:
+        return Response({'detail': 'Credit sale was not found.'}, status=404)
+    items = list(CreditSaleItem.objects.filter(sale=sale).order_by('id'))
+    chassis_numbers = [item.chassis_number for item in items if item.chassis_number]
+    bikes = _motorcycle_lookup(chassis_numbers)
+    ledger_query = Q(customer_id=sale.customer_id, reference_id=sale.id)
+    if chassis_numbers:
+        ledger_query |= Q(customer_id=sale.customer_id, chassis_number__in=chassis_numbers)
+    ledger = BuyerLedger.objects.filter(ledger_query).order_by('date', 'id')
+    customer = sale.customer
+    return Response({
+        'type': 'Old',
+        'kind': 'old',
+        'id': sale.id,
+        'sale_id': f'OLD-{sale.id}',
+        'status': sale.status,
+        'sale_date': sale.sale_date,
+        'due_date': None,
+        'duration_months': sale.duration_months,
+        'duration_days': sale.duration_days,
+        'customer': {
+            'id': customer.id,
+            'name': customer.name,
+            'phone': customer.phone or '',
+            'cnic': customer.cnic or '',
+            'buyer_type': sale.buyer_type or ('Dealer' if customer.type == Customer.DEALER else 'Customer'),
+        },
+        'cash_price': sale.total_cash_price,
+        'credit_price': sale.total_credit_price,
+        'advance': sale.advance_payment,
+        'advance_mode': sale.advance_payment_mode,
+        'remaining': sale.remaining_amount,
+        'installment_amount': None,
+        'notes': '',
+        'items': [{
+            'chassis_number': item.chassis_number,
+            'model': item.model or '',
+            'color': item.color or ((bikes.get(item.chassis_number).color if bikes.get(item.chassis_number) else '') or ''),
+            'engine_no': (bikes.get(item.chassis_number).engine_number if bikes.get(item.chassis_number) else '') or '',
+            'cash_price': item.cash_price,
+            'credit_price': item.credit_price,
+        } for item in items],
+        'ledger': _ledger_rows(ledger, 'date'),
+    })
 
 
 @api_view(['GET'])

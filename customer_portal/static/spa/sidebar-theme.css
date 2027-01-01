@@ -76,6 +76,45 @@ aside.sidebar-gradient .sidebar-root-link {
   color: #e2e8f0;
 }
 
+aside.sidebar-gradient nav {
+  overflow-x: hidden;
+}
+
+aside.sidebar-gradient .sidebar-item,
+aside.sidebar-gradient .sidebar-link {
+  min-width: 0;
+  max-width: 100%;
+}
+
+aside.sidebar-gradient .al-nav-badge {
+  flex: 0 0 auto;
+  margin-left: 0.4rem;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  background: #ef4444;
+  color: #fff;
+  font-size: 0.68rem;
+  font-weight: 800;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 0 0 2px rgba(7, 17, 31, 0.55);
+}
+
+aside.sidebar-gradient .al-nav-badge-collapsed {
+  position: absolute;
+  top: 0.15rem;
+  right: 0.1rem;
+  margin-left: 0;
+  min-width: 1rem;
+  height: 1rem;
+  padding: 0 0.25rem;
+  font-size: 0.62rem;
+}
+
 .customer-sidebar {
   background:
     radial-gradient(720px 220px at 0% -12%, rgba(220, 38, 38, 0.18), transparent 52%),

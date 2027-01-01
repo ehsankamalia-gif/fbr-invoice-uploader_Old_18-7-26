@@ -432,6 +432,13 @@ def credit_sale_create_view(request):
     if not items:
         return Response({'detail': 'Add at least one motorcycle.'}, status=400)
 
+    total_price = round(sum(item['credit_price'] for item in items), 2)
+    if round(advance, 2) > total_price:
+        return Response(
+            {'detail': 'Advance cannot be greater than the total price of the bike purchased.'},
+            status=400,
+        )
+
     is_customer = customer.type != Customer.DEALER
     if method == 'advanced' and len(items) > 1:
         return Response({'detail': 'Advanced Separate Finance handles each motorcycle as an independent account.'}, status=400)

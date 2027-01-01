@@ -47,7 +47,9 @@ const loading = ref(true);
 const loadError = ref('');
 const successMessage = ref('');
 const accounts = ref([]);
+const oldAccounts = ref([]);
 const oldCredit = ref({ remaining_amount: 0, ledger_balance: 0, open_sales: 0, has_old_credit: false });
+const tableRows = computed(() => [...oldAccounts.value, ...accounts.value]);
 const buyerSuggestions = ref([]);
 const buyerOpen = ref(false);
 const buyerHighlight = ref(-1);
@@ -122,6 +124,7 @@ function onBuyerInput() {
   form.buyer_name = '';
   form.sale = '';
   accounts.value = [];
+  oldAccounts.value = [];
   oldCredit.value = { remaining_amount: 0, ledger_balance: 0, open_sales: 0, has_old_credit: false };
   resetAmountFields();
   successMessage.value = '';
@@ -181,6 +184,7 @@ function onBuyerKeydown(event) {
 async function loadAccounts(customerId, includeSaleId) {
   const data = await getInstallmentAccounts(customerId, includeSaleId);
   accounts.value = data.accounts || [];
+  oldAccounts.value = data.old_accounts || [];
   oldCredit.value = data.old_credit || { remaining_amount: 0, ledger_balance: 0, open_sales: 0, has_old_credit: false };
 }
 
@@ -231,7 +235,12 @@ watch(() => form.sale, (next, prev) => {
 });
 
 function selectAccountFromTable(account) {
-  form.sale = String(account.id);
+  form.sale = account.kind === 'old' ? OLD_CREDIT : String(account.id);
+}
+
+function rowSelected(account) {
+  if (account.kind === 'old') return isOldCredit.value;
+  return String(form.sale) === String(account.id);
 }
 
 onMounted(async () => {
@@ -332,6 +341,7 @@ async function submit() {
       form.buyer_name = '';
       form.sale = '';
       accounts.value = [];
+      oldAccounts.value = [];
       oldCredit.value = { remaining_amount: 0, ledger_balance: 0, open_sales: 0, has_old_credit: false };
       resetAmountFields();
       form.reference_no = '';
@@ -546,10 +556,10 @@ async function submit() {
             </thead>
             <tbody>
               <tr
-                v-for="account in accounts"
+                v-for="account in tableRows"
                 :key="account.id"
                 class="border-b border-gray-100 hover:bg-gray-50 cursor-pointer"
-                :class="String(form.sale) === String(account.id) ? 'bg-blue-50' : ''"
+                :class="rowSelected(account) ? 'bg-blue-50' : ''"
                 @click="selectAccountFromTable(account)"
               >
                 <td class="py-3 px-3 text-sm" :class="account.status === 'OVERDUE' ? 'text-red-600' : 'text-gray-800'">{{ account.sale_id }}</td>
@@ -563,8 +573,10 @@ async function submit() {
                 <td class="py-3 px-3 text-sm" :class="account.status === 'OVERDUE' ? 'text-red-600' : 'text-gray-800'">{{ formatMoney(account.remaining_balance) }}</td>
                 <td class="py-3 px-3 text-sm font-semibold" :class="account.status === 'OVERDUE' ? 'text-red-600' : 'text-gray-800'">{{ account.status }}</td>
               </tr>
-              <tr v-if="!accounts.length">
-                <td colspan="10" class="py-8 text-center text-gray-500">Select a buyer to load finance accounts.</td>
+              <tr v-if="!tableRows.length">
+                <td colspan="10" class="py-8 text-center text-gray-500">
+                  {{ form.customer ? 'This buyer has no active old running credit or finance account.' : 'Select a buyer to load credit accounts.' }}
+                </td>
               </tr>
             </tbody>
           </table>

@@ -255,7 +255,23 @@
 
   function badgeHtml(count) {
     if (!count) return '';
-    return '<span data-al-badge class="ml-auto inline-flex items-center justify-center min-w-[1.25rem] h-5 px-1.5 rounded-full bg-red-500 text-white text-[11px] font-bold">' + count + '</span>';
+    return '<span data-al-badge class="al-nav-badge">' + count + '</span>';
+  }
+
+  function ensureLinkLayout(link) {
+    if (!link || link.querySelector('[data-al-label]')) return;
+    var icon = link.querySelector('i');
+    var label = document.createElement('span');
+    label.setAttribute('data-al-label', '1');
+    label.className = 'min-w-0 flex-1 leading-snug';
+    Array.prototype.slice.call(link.childNodes).forEach(function (node) {
+      if (node === icon) return;
+      if (node.nodeType === 1 && node.getAttribute && node.getAttribute('data-al-badge') != null) return;
+      label.appendChild(node);
+    });
+    if (icon && icon.nextSibling) link.insertBefore(label, icon.nextSibling);
+    else link.appendChild(label);
+    link.classList.add('min-w-0');
   }
 
   function navMenuLink(aside) {
@@ -285,7 +301,7 @@
     link.setAttribute('data-al-req-link', '1');
     link.href = PATH + '/';
     link.className = printLink.className.replace(/\bactive\b/g, '').replace(/bg-white\/15/g, '').trim();
-    link.innerHTML = '<i class="fas fa-file-signature w-5 mr-2"></i>Authority Letter Requests' + badgeHtml(unread);
+    link.innerHTML = '<i class="fas fa-file-signature w-5 mr-2 shrink-0"></i><span data-al-label class="min-w-0 flex-1 leading-snug">Authority Letter Requests</span>' + badgeHtml(unread);
     if (isPage()) link.classList.add('active', 'bg-white/15');
     wrap.appendChild(link);
     if (item.nextSibling) item.parentNode.insertBefore(wrap, item.nextSibling);
@@ -293,12 +309,14 @@
   }
 
   function paintBadgeOnLink(link) {
+    ensureLinkLayout(link);
     var badge = link.querySelector('[data-al-badge]');
     if (!unread) {
       if (badge) badge.remove();
       return;
     }
     if (badge) {
+      badge.classList.add('al-nav-badge');
       if (badge.textContent !== String(unread)) badge.textContent = String(unread);
       return;
     }
@@ -308,21 +326,29 @@
   function paintBell() {
     var aside = document.querySelector('#app aside');
     if (!aside) return;
+    var vueBell = aside.querySelector('[data-al-header-bell]');
+    var injected = document.getElementById('al-notify-bell');
+    if (vueBell) {
+      if (injected) injected.remove();
+      return;
+    }
     var brand = aside.querySelector('.p-6.border-b, .p-6');
     if (!brand) return;
     var html = '<i class="fas fa-bell"></i>' + (unread
       ? '<span style="position:absolute;top:-6px;right:-8px;background:#ef4444;color:#fff;border-radius:999px;font-size:10px;font-weight:700;min-width:16px;height:16px;display:inline-flex;align-items:center;justify-content:center;padding:0 4px;">' + unread + '</span>'
       : '');
-    var bell = document.getElementById('al-notify-bell');
+    var bell = injected;
     if (!bell) {
       bell = document.createElement('a');
       bell.id = 'al-notify-bell';
       bell.href = PATH + '/';
       bell.title = 'Authority letter requests';
-      bell.style.cssText = 'position:absolute;right:2.4rem;top:1.4rem;color:#fff;text-decoration:none;';
       if (!brand.style.position) brand.style.position = 'relative';
       brand.appendChild(bell);
     }
+    bell.style.cssText = 'position:absolute;right:0.75rem;top:1.55rem;color:#fff;text-decoration:none;';
+    var title = brand.querySelector('h1');
+    if (title) title.style.paddingRight = '1.75rem';
     if (lastBellHtml === html && bell.innerHTML === html) return;
     lastBellHtml = html;
     bell.innerHTML = html;

@@ -483,7 +483,7 @@ onBeforeUnmount(() => {
       </p>
       <div id="honda-invoice-print">
         <span class="hp-value hp-fbr-logo" data-hp-key="fbrLogo">
-          <img src="/static/spa/fbr-pos-logo.png" alt="FBR POS">
+          <img :src="'/static/spa/fbr-pos-logo.png'" alt="FBR POS">
         </span>
         <span class="hp-value hp-qr" data-hp-key="qr">
           <img v-if="qrSrc" :src="qrSrc" alt="" />

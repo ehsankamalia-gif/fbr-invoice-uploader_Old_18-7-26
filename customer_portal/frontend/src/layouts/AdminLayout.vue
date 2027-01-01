@@ -1,10 +1,11 @@
 <script setup>
-import { provide, ref, watch } from 'vue';
+import { computed, onMounted, onUnmounted, provide, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useAuthStore } from '../stores/auth';
 import SidebarBranch from '../components/SidebarBranch.vue';
 import { applyMenuTree, menuItemKey, moveMenuItem } from '../utils/menuOrder';
 import { useOrganization } from '../composables/useOrganization';
+import { getAuthorityLetterUnread } from '../api/authorityLetter';
 
 const route = useRoute();
 const router = useRouter();
@@ -34,7 +35,8 @@ function toggleCollapsed() {
 
 // Pages that are not their own menu row still belong to the menu item they edit.
 const RELATED_ROUTES = {
-  'admin-sales': ['admin-manage-finance-sale-create', 'admin-manage-finance-sale-edit'],
+  'admin-sales': ['admin-manage-finance-sale-create', 'admin-manage-finance-sale-edit', 'admin-sale-detail'],
+  'admin-credit-sale-dashboard': [],
   'admin-manage-finance-installments': ['admin-manage-finance-installment-create', 'admin-manage-finance-installment-edit'],
   'admin-manage-finance-ledger': ['admin-manage-finance-ledger-create', 'admin-manage-finance-ledger-edit'],
   'admin-dealers': ['admin-dealer-create', 'admin-dealer-edit'],
@@ -99,6 +101,7 @@ const defaultMainItems = [
   {
     type: 'group', label: 'Credit Sales', icon: 'fas fa-hand-holding-usd', openKey: 'credit',
     children: [
+      { perm: 'view_sales', label: 'Credit Sale Dashboard', icon: 'fas fa-chart-pie', routeName: 'admin-credit-sale-dashboard' },
       { perms: ['manage_finance_sales', 'view_sales'], label: 'New Credit Sale', icon: 'fas fa-plus-circle', routeName: 'admin-credit-sale-entry' },
       { perms: ['manage_finance_sales', 'view_sales'], label: 'Credit Sale Returns', icon: 'fas fa-undo', routeName: 'admin-credit-sale-returns' },
       { perm: 'view_sales', label: 'Credit Sales List', icon: 'fas fa-shopping-cart', routeName: 'admin-sales' },
@@ -239,6 +242,33 @@ function syncGroups(name) {
 syncGroups(route.name);
 watch(() => route.name, syncGroups);
 
+const authorityUnread = ref(0);
+let authorityUnreadTimer = null;
+
+async function refreshAuthorityUnread() {
+  try {
+    const data = await getAuthorityLetterUnread();
+    authorityUnread.value = Number(data.unread || 0);
+  } catch (e) {
+    authorityUnread.value = 0;
+  }
+}
+
+onMounted(() => {
+  refreshAuthorityUnread();
+  authorityUnreadTimer = setInterval(refreshAuthorityUnread, 20000);
+});
+onUnmounted(() => {
+  if (authorityUnreadTimer) clearInterval(authorityUnreadTimer);
+});
+watch(() => route.name, (name) => {
+  if (name === 'admin-authority-letter-requests') {
+    window.setTimeout(refreshAuthorityUnread, 500);
+  } else {
+    refreshAuthorityUnread();
+  }
+});
+
 function cloneTree(list) {
   return list.map((item) => (
     item.children ? { ...item, children: cloneTree(item.children) } : { ...item }
@@ -360,6 +390,8 @@ function canNav(item) {
   return auth.can(item.perm);
 }
 
+const canSeeAuthorityBell = computed(() => auth.can('view_print_document') || auth.can('view_sales'));
+
 async function logout() {
   await auth.logout();
   router.push({ name: 'admin-login' });
@@ -369,6 +401,7 @@ provide('sidebarMenu', {
   collapsed,
   dragOverKey,
   route,
+  authorityUnread,
   canNav,
   isGroupOpen,
   toggleGroup,
@@ -396,9 +429,9 @@ provide('sidebarMenu', {
     >
       <div class="p-6 border-b border-white/10 relative">
         <template v-if="!collapsed">
-          <h1 class="text-2xl font-bold flex items-center min-w-0">
-            <img v-if="organizationLogo" :src="organizationLogo" alt="" class="w-8 h-8 mr-3 rounded object-contain bg-white/10" />
-            <i v-else class="fas fa-motorcycle mr-3"></i>
+          <h1 class="text-2xl font-bold flex items-center min-w-0 pr-10">
+            <img v-if="organizationLogo" :src="organizationLogo" alt="" class="w-8 h-8 mr-3 rounded object-contain bg-white/10 shrink-0" />
+            <i v-else class="fas fa-motorcycle mr-3 shrink-0"></i>
             <span class="truncate">{{ organizationName }}</span>
           </h1>
           <p class="text-sm text-white/60 mt-1">Admin Portal</p>
@@ -407,6 +440,20 @@ provide('sidebarMenu', {
           <img v-if="organizationLogo" :src="organizationLogo" alt="" class="w-8 h-8 rounded object-contain bg-white/10" />
           <i v-else class="fas fa-motorcycle text-2xl"></i>
         </div>
+        <router-link
+          v-if="canSeeAuthorityBell"
+          data-al-header-bell
+          :to="{ name: 'admin-authority-letter-requests' }"
+          class="absolute text-white hover:text-white/80"
+          :class="collapsed ? 'right-1.5 top-1.5' : 'right-4 top-6'"
+          title="Authority letter requests"
+        >
+          <i class="fas fa-bell"></i>
+          <span
+            v-if="authorityUnread > 0"
+            class="absolute -top-1.5 -right-2 min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[10px] font-bold inline-flex items-center justify-center"
+          >{{ authorityUnread }}</span>
+        </router-link>
         <button
           type="button"
           @click="toggleCollapsed"

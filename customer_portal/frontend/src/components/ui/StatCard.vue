@@ -9,15 +9,13 @@ defineProps({
 </script>
 
 <template>
-  <div class="bg-white rounded-xl p-6 card-shadow card-hover">
-    <div class="flex items-center justify-between">
-      <div>
-        <p class="text-sm text-gray-500 mb-1">{{ label }}</p>
-        <h3 class="text-3xl font-bold" :class="valueClass">{{ value }}</h3>
-      </div>
-      <div class="w-14 h-14 rounded-xl bg-gradient-to-br flex items-center justify-center" :class="gradient">
-        <i :class="icon" class="text-white text-2xl"></i>
+  <div class="bg-white rounded-xl p-5 card-shadow card-hover">
+    <div class="flex items-start justify-between gap-3 mb-3">
+      <p class="text-sm text-gray-500 leading-snug">{{ label }}</p>
+      <div class="w-11 h-11 shrink-0 rounded-xl bg-gradient-to-br flex items-center justify-center" :class="gradient">
+        <i :class="icon" class="text-white text-lg"></i>
       </div>
     </div>
+    <h3 class="text-xl xl:text-2xl font-bold leading-tight whitespace-nowrap" :class="valueClass">{{ value }}</h3>
   </div>
 </template>

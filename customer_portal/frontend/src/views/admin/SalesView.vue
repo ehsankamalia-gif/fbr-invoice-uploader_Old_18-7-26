@@ -1,5 +1,6 @@
 <script setup>
 import { ref, onMounted } from 'vue';
+import { useRouter } from 'vue-router';
 import { getSales, activateCreditAccount } from '../../api/admin';
 import { deleteFinanceSale } from '../../api/manage';
 import { useAuthStore } from '../../stores/auth';
@@ -8,8 +9,16 @@ import StatusBadge from '../../components/ui/StatusBadge.vue';
 import LoadingSpinner from '../../components/ui/LoadingSpinner.vue';
 
 const auth = useAuthStore();
+const router = useRouter();
 const loading = ref(true);
 const sales = ref([]);
+
+function openSale(sale) {
+  router.push({
+    name: 'admin-sale-detail',
+    params: { kind: sale.type === 'Finance' ? 'finance' : 'old', id: sale.id },
+  });
+}
 
 async function load() {
   const data = await getSales();
@@ -79,7 +88,13 @@ onMounted(async () => {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="sale in sales" :key="`${sale.type}-${sale.id}`" class="border-b border-gray-100 hover:bg-gray-50">
+            <tr
+              v-for="sale in sales"
+              :key="`${sale.type}-${sale.id}`"
+              class="border-b border-gray-100 hover:bg-gray-50 cursor-pointer"
+              title="View sale detail"
+              @click="openSale(sale)"
+            >
               <td class="py-4 px-4 text-sm text-gray-600">{{ sale.type }}</td>
               <td class="py-4 px-4 text-sm text-gray-800">{{ sale.id }}</td>
               <td class="py-4 px-4 text-sm font-semibold text-gray-800">{{ sale.sale_id || '-' }}</td>
@@ -90,7 +105,7 @@ onMounted(async () => {
                 Rs. {{ sale.remaining_balance }}
               </td>
               <td class="py-4 px-4 text-sm text-gray-600">{{ fmtDate(sale.sale_date) }}</td>
-              <td class="py-4 px-4">
+              <td class="py-4 px-4" @click.stop>
                 <button
                   v-if="sale.status === 'CLOSED' && (auth.can('manage_finance_sales') || auth.can('view_sales'))"
                   @click="activate(sale)"
