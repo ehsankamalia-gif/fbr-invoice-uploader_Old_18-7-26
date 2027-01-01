@@ -451,6 +451,13 @@ input[dir="rtl"][data-address-shortcode] {
     margin: 0 !important;
     padding: 0 !important;
     background: #fff !important;
+  }
+  html:has(body[data-print-sheet]),
+  html:has(#honda-invoice-print),
+  html:has(#honda-authority-print),
+  body[data-print-sheet],
+  body:has(#honda-invoice-print),
+  body:has(#honda-authority-print) {
     width: 210mm !important;
     overflow: hidden !important;
   }
@@ -460,7 +467,11 @@ input[dir="rtl"][data-address-shortcode] {
   body[data-print-sheet="authority"] {
     height: 297.18mm !important;
   }
-  body * { visibility: hidden !important; }
+  body[data-print-sheet] *,
+  body:has(#honda-invoice-print) *,
+  body:has(#honda-authority-print) * {
+    visibility: hidden !important;
+  }
   body:not([data-print-sheet="authority"]) #honda-invoice-print,
   body:not([data-print-sheet="authority"]) #honda-invoice-print *,
   body[data-print-sheet="authority"] #honda-authority-print,

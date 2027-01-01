@@ -159,13 +159,24 @@ watch(customerId, () => {
   if (isIndividual.value) applyFilters();
 });
 
+let previousInvoicePageMedia = null;
+
 onMounted(() => {
   document.body.classList.add('bank-statement-page');
+  const pageStyle = document.getElementById('honda-print-page-invoice');
+  if (pageStyle) {
+    previousInvoicePageMedia = pageStyle.media;
+    pageStyle.media = 'not all';
+  }
   load();
 });
 
 onUnmounted(() => {
   document.body.classList.remove('bank-statement-page');
+  const pageStyle = document.getElementById('honda-print-page-invoice');
+  if (pageStyle && previousInvoicePageMedia != null) {
+    pageStyle.media = previousInvoicePageMedia;
+  }
 });
 </script>
 
@@ -303,12 +314,12 @@ onUnmounted(() => {
         <p class="text-sm text-gray-600">{{ subtitle }}</p>
       </div>
 
-      <div class="mb-4">
+      <div class="mb-4 no-print">
         <h2 class="text-xl font-bold text-gray-800">{{ title }}</h2>
         <p class="text-gray-600">{{ subtitle }}</p>
       </div>
 
-      <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4 mb-6">
+      <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4 mb-6 statement-summary">
         <div class="bg-white rounded-xl p-4 card-shadow">
           <p class="text-sm text-gray-500">Opening Balance</p>
           <p class="text-xl font-bold text-gray-800">{{ money(data.opening_balance) }}</p>
@@ -331,9 +342,9 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <div class="bg-white rounded-xl p-6 card-shadow">
-        <div class="overflow-x-auto">
-          <table class="w-full min-w-[1100px]">
+      <div class="bg-white rounded-xl p-6 card-shadow statement-sheet">
+        <div class="overflow-x-auto statement-table-wrap">
+          <table class="w-full min-w-[1100px] statement-table">
             <thead>
               <tr class="border-b border-gray-200">
                 <th class="text-left py-3 px-3 text-sm font-semibold text-gray-600">Serial Number</th>
@@ -395,17 +406,75 @@ onUnmounted(() => {
 
 <style>
 @media print {
+  @page {
+    size: A4 landscape;
+    margin: 8mm;
+  }
+  html,
+  body.bank-statement-page {
+    width: auto !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: #fff !important;
+  }
+  body.bank-statement-page,
+  body.bank-statement-page * {
+    visibility: visible !important;
+  }
   body.bank-statement-page aside,
+  body.bank-statement-page header,
+  body.bank-statement-page .sidebar-overlay,
   body.bank-statement-page .no-print {
     display: none !important;
+    visibility: hidden !important;
   }
   body.bank-statement-page .print-only {
     display: block !important;
+    visibility: visible !important;
   }
   body.bank-statement-page main,
-  body.bank-statement-page .flex-1 {
+  body.bank-statement-page .flex-1,
+  body.bank-statement-page .p-4,
+  body.bank-statement-page .md\:p-8 {
     margin: 0 !important;
     padding: 0 !important;
+    width: auto !important;
+    overflow: visible !important;
+  }
+  body.bank-statement-page .statement-summary {
+    display: grid !important;
+    grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+    margin-bottom: 12px !important;
+  }
+  body.bank-statement-page .statement-summary > div {
+    box-shadow: none !important;
+    border: 1px solid #e5e7eb;
+    padding: 8px !important;
+  }
+  body.bank-statement-page .statement-sheet,
+  body.bank-statement-page .statement-table-wrap {
+    box-shadow: none !important;
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+  body.bank-statement-page .statement-table {
+    min-width: 0 !important;
+    width: 100% !important;
+    border-collapse: collapse;
+  }
+  body.bank-statement-page .statement-table th,
+  body.bank-statement-page .statement-table td {
+    padding: 4px 5px !important;
+    font-size: 9px !important;
+    white-space: normal !important;
+  }
+  body.bank-statement-page .statement-table thead {
+    display: table-header-group;
+  }
+  body.bank-statement-page .statement-table tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 }
 </style>
