@@ -34,6 +34,7 @@ urlpatterns = [
     path('admin/customer-summary/<int:customer_id>/', api_views.admin_customer_detail_view, name='api_admin_customer_detail'),
     path('admin/customer-summary/<int:customer_id>/ledger/', api_views.admin_customer_ledger_view, name='api_admin_customer_ledger'),
     path('admin/credit-sale-dashboard/', api_views.admin_credit_sale_dashboard_view, name='api_admin_credit_sale_dashboard'),
+    path('admin/bank-statement/', api_views.admin_bank_statement_view, name='api_admin_bank_statement'),
     path('admin/sales/', api_views.admin_sales_view, name='api_admin_sales'),
     path('admin/sales/<str:kind>/<int:sale_id>/', api_views.admin_sale_detail_view, name='api_admin_sale_detail'),
     path('admin/payments/', api_views.admin_payments_view, name='api_admin_payments'),

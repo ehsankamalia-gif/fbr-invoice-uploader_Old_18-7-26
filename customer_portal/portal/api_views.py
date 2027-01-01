@@ -15,7 +15,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from .api_auth import CustomerPrincipal, CustomerSessionAuthentication
-from .api_permissions import IsCustomer, IsStaffMember, HasPortalPermission
+from .api_permissions import IsCustomer, IsStaffMember, HasPortalPermission, HasAnyPortalPermission
 from .db_utils import refresh_pk_after_insert
 from .credit_customer_query import customers_with_credit_loans
 from .forms import LoginForm
@@ -797,6 +797,19 @@ def admin_customer_ledger_view(request, customer_id):
 def admin_credit_sale_dashboard_view(request):
     from .credit_sale_dashboard_service import credit_sale_dashboard
     return Response(credit_sale_dashboard())
+
+
+@api_view(['GET'])
+@permission_classes([HasAnyPortalPermission(
+    'view_combined_ledger', 'view_old_credit_ledger', 'view_finance_credit_ledger',
+    'view_transactions', 'view_sales',
+)])
+def admin_bank_statement_view(request):
+    from .bank_statement_service import bank_statement_from_request
+    payload = bank_statement_from_request(request)
+    if payload is None:
+        return Response({'detail': 'Customer or dealer not found.'}, status=404)
+    return Response(payload)
 
 
 @api_view(['GET'])

@@ -7,6 +7,7 @@ export const getCustomerSummary = (search) =>
 export const getCustomerDetail = (id) => api.get(`admin/customer-summary/${id}/`).then((r) => r.data);
 export const getCustomerLedger = (id) => api.get(`admin/customer-summary/${id}/ledger/`).then((r) => r.data);
 export const getCreditSaleDashboard = () => api.get('admin/credit-sale-dashboard/').then((r) => r.data);
+export const getBankStatement = (params) => api.get('admin/bank-statement/', { params }).then((r) => r.data);
 export const getSales = () => api.get('admin/sales/').then((r) => r.data);
 export const getSaleDetail = (kind, id) => api.get(`admin/sales/${kind}/${id}/`).then((r) => r.data);
 export const activateCreditAccount = (kind, id) =>

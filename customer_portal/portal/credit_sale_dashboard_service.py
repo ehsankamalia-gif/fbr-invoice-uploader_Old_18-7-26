@@ -9,7 +9,6 @@ from .models import (
     BuyerLedger, CreditPayment, CreditSale, CreditSaleItem, Customer,
     FinanceCreditSale, FinanceInstallment, FinanceLedger,
 )
-from .old_credit_payment_service import _add_months
 
 
 def _money(value):
@@ -22,13 +21,6 @@ def _local_date(value):
     if timezone.is_aware(value):
         value = timezone.localtime(value)
     return value.date() if hasattr(value, 'date') else value
-
-
-def _old_due_date(sale):
-    sale_day = _local_date(sale.sale_date)
-    if not sale_day:
-        return None
-    return _add_months(sale_day, sale.duration_months) + dt.timedelta(days=int(sale.duration_days or 0))
 
 
 def _is_overdue(status, remaining, due_day, today):
@@ -97,13 +89,9 @@ def credit_sale_dashboard():
         return None
 
     for sale in old_open:
-        due_day = _old_due_date(sale)
-        account_status = _account_status(sale.status, sale.remaining_amount, due_day)
-        if not account_status:
+        if sale.status != CreditSale.OVERDUE or _money(sale.remaining_amount) <= 0:
             continue
-        if account_status == 'OVERDUE':
-            overdue_customers.add(sale.customer_id)
-        overdue_days = (today - due_day).days if due_day and due_day < today else 0
+        overdue_customers.add(sale.customer_id)
         due_accounts.append({
             'kind': 'old',
             'id': sale.id,
@@ -111,10 +99,10 @@ def credit_sale_dashboard():
             'customer_id': sale.customer_id,
             'customer_name': sale.customer.name if sale.customer_id else '',
             'chassis_no': '',
-            'due_date': due_day.isoformat() if due_day else None,
+            'due_date': None,
             'remaining': _money(sale.remaining_amount),
-            'overdue_days': overdue_days,
-            'status': account_status,
+            'overdue_days': 0,
+            'status': 'OVERDUE',
         })
     old_chassis = {}
     for item in CreditSaleItem.objects.filter(sale_id__in=[sale.id for sale in old_open]):

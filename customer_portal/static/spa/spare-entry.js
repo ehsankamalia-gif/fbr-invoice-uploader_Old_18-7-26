@@ -441,6 +441,7 @@
         sub('/custom-admin/old-credit-ledger', 'fa-book-open', 'Old Credit Ledger', false) +
         sub('/custom-admin/finance-credit-ledger', 'fa-wallet', 'Finance Credit Ledger', false) +
         sub('/custom-admin/combined-credit-ledger', 'fa-layer-group', 'Combined Ledger', false) +
+        sub('/custom-admin/bank-statement', 'fa-receipt', 'Bank Statement', false) +
         sub('/custom-admin/manage/finance-installments', 'fa-calendar-day', 'Installments', false) +
         sub('/custom-admin/manage/finance-ledger', 'fa-book', 'Ledger Entries', false) +
         sub('/custom-admin/transactions', 'fa-history', 'Transactions', false) +

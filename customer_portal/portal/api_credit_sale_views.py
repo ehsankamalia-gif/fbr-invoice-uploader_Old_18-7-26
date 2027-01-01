@@ -388,13 +388,15 @@ def credit_sale_create_view(request):
         return Response({'detail': 'Please select a valid buyer from suggestions.'}, status=400)
 
     try:
-        months, days = _parse_duration(data.get('duration'))
+        months, days = (0, 0) if method == 'old' else _parse_duration(data.get('duration'))
         advance = _money(data.get('advance'))
         sale_day = _as_date(data.get('sale_date'))
     except ValueError as exc:
         return Response({'detail': str(exc)}, status=400)
     if advance < 0:
         return Response({'detail': 'Advance cannot be negative.'}, status=400)
+    if method == 'advanced' and months <= 0 and days <= 0:
+        return Response({'detail': 'Enter a duration for Advanced Separate Finance.'}, status=400)
 
     advance_mode = data.get('advance_mode') or 'Cash'
     if advance_mode not in ADVANCE_MODES:

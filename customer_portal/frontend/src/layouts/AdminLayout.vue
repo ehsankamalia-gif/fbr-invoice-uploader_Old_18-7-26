@@ -111,6 +111,7 @@ const defaultMainItems = [
       { perm: 'view_old_credit_ledger', label: 'Old Credit Ledger', icon: 'fas fa-book-open', routeName: 'admin-old-credit-ledger' },
       { perm: 'view_finance_credit_ledger', label: 'Finance Credit Ledger', icon: 'fas fa-wallet', routeName: 'admin-finance-credit-ledger' },
       { perm: 'view_combined_ledger', label: 'Combined Ledger', icon: 'fas fa-layer-group', routeName: 'admin-combined-ledger' },
+      { perms: ['view_combined_ledger', 'view_old_credit_ledger', 'view_finance_credit_ledger', 'view_transactions', 'view_sales'], label: 'Bank Statement', icon: 'fas fa-receipt', routeName: 'admin-bank-statement' },
       { perm: 'manage_finance_installments', label: 'Installments', icon: 'fas fa-calendar-day', routeName: 'admin-manage-finance-installments' },
       { perm: 'manage_finance_ledger', label: 'Ledger Entries', icon: 'fas fa-book', routeName: 'admin-manage-finance-ledger' },
       { perm: 'view_transactions', label: 'Transactions', icon: 'fas fa-history', routeName: 'admin-transactions' },

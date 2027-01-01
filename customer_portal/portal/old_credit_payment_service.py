@@ -1,7 +1,5 @@
 """Record Old Running Credit payments the same way the desktop recovery form does."""
 
-import calendar
-import datetime as dt
 import logging
 import re
 
@@ -30,14 +28,6 @@ def buyer_old_credit_summary(customer_id):
     }
 
 
-def _add_months(source, months):
-    month_index = source.month - 1 + int(months or 0)
-    year = source.year + month_index // 12
-    month = month_index % 12 + 1
-    last_day = calendar.monthrange(year, month)[1]
-    return source.replace(year=year, month=month, day=min(source.day, last_day))
-
-
 def customer_active_old_accounts(customer_id):
     """Open old running-credit sales for the installment recovery table."""
     sales = list(
@@ -64,11 +54,6 @@ def customer_active_old_accounts(customer_id):
         models = [item.model for item in items if item.model]
         chassis = [item.chassis_number for item in items if item.chassis_number]
         engine_values = [engines.get(number) or 'N/A' for number in chassis]
-        sale_moment = sale.sale_date
-        if sale_moment and timezone.is_aware(sale_moment):
-            sale_moment = timezone.localtime(sale_moment)
-        sale_day = sale_moment.date() if hasattr(sale_moment, 'date') else sale_moment
-        due_day = _add_months(sale_day, sale.duration_months) + dt.timedelta(days=int(sale.duration_days or 0))
         credit = float(sale.total_credit_price or 0)
         remaining = float(sale.remaining_amount or 0)
         rows.append({
@@ -81,7 +66,7 @@ def customer_active_old_accounts(customer_id):
             'chassis_no': ', '.join(chassis),
             'engine_no': ', '.join(engine_values) if engine_values else 'N/A',
             'sale_date': sale.sale_date.isoformat() if sale.sale_date else None,
-            'due_date': due_day.isoformat(),
+            'due_date': None,
             'credit_price': credit,
             'paid_amount': credit - remaining,
             'remaining_balance': remaining,

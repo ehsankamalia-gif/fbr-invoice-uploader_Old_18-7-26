@@ -86,7 +86,7 @@ watch(() => [props.kind, props.id], load);
             <p class="text-sm text-gray-500 mb-1">Due Date</p>
             <p class="text-gray-800">{{ fmtDate(sale.due_date) }}</p>
           </div>
-          <div>
+          <div v-if="sale.kind === 'finance'">
             <p class="text-sm text-gray-500 mb-1">Duration</p>
             <p class="text-gray-800">{{ durationLabel(sale.duration_months, sale.duration_days) }}</p>
           </div>

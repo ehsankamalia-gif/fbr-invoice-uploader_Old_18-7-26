@@ -395,6 +395,7 @@ function removeItem(index) {
 
 function onMethodChange() {
   if (isAdvanced.value && form.items.length > 1) form.items.splice(1);
+  if (!isAdvanced.value) form.duration = '0,0';
 }
 
 function clearForm() {
@@ -421,8 +422,12 @@ async function submit() {
     error.value = 'Please select a valid buyer from suggestions.';
     return;
   }
-  if (durationParts.value.error) {
+  if (isAdvanced.value && durationParts.value.error) {
     error.value = durationParts.value.error;
+    return;
+  }
+  if (isAdvanced.value && durationParts.value.months <= 0 && durationParts.value.days <= 0) {
+    error.value = 'Enter a duration for Advanced Separate Finance.';
     return;
   }
   if (advanceExceedsPrice.value) {
@@ -435,7 +440,7 @@ async function submit() {
       credit_method: form.credit_method,
       buyer_id: form.buyer_id,
       sale_date: form.sale_date,
-      duration: form.duration,
+      duration: isAdvanced.value ? form.duration : '0,0',
       advance: Number(form.advance) || 0,
       advance_mode: form.advance_mode,
       items: form.items
@@ -477,7 +482,7 @@ onBeforeUnmount(() => {
   <div>
     <div class="mb-6">
       <h1 class="text-3xl font-bold text-gray-800 mb-2"><i class="fas fa-file-invoice-dollar mr-3"></i>Credit Sale Entry</h1>
-      <p class="text-gray-600">Same entry as the desktop credit sale screen: old running credit or a separate finance account.</p>
+      <p class="text-gray-600">Old running credit or a separate finance account. Duration, due date, and installment apply to Advanced Separate Finance only.</p>
     </div>
 
     <p v-if="message" class="mb-4 p-4 bg-green-50 text-green-800 rounded-lg">{{ message }}</p>
@@ -534,21 +539,21 @@ onBeforeUnmount(() => {
           <input :value="form.buyer_type" readonly class="w-full px-4 py-3 border border-gray-200 rounded-lg bg-gray-100" />
         </div>
 
-        <div>
+        <div :class="isAdvanced ? '' : 'md:col-span-2'">
           <label class="block text-sm font-semibold text-gray-700 mb-2">Sale Date</label>
           <input v-model="form.sale_date" type="date" class="w-full px-4 py-3 border border-gray-300 rounded-lg" />
         </div>
-        <div>
-          <label class="block text-sm font-semibold text-gray-700 mb-2">Due Date (Advanced)</label>
+        <div v-if="isAdvanced">
+          <label class="block text-sm font-semibold text-gray-700 mb-2">Due Date</label>
           <input :value="dueDate" type="date" disabled class="w-full px-4 py-3 border border-gray-200 rounded-lg bg-gray-100" />
         </div>
 
-        <div>
+        <div v-if="isAdvanced">
           <label class="block text-sm font-semibold text-gray-700 mb-2">Duration</label>
           <input v-model="form.duration" placeholder="Months,Days (e.g. 1,15)" class="w-full px-4 py-3 border border-gray-300 rounded-lg" />
           <p class="text-sm mt-1" :class="durationParts.error ? 'text-red-600' : 'text-blue-600'">{{ durationHint }}</p>
         </div>
-        <div>
+        <div v-if="isAdvanced">
           <label class="block text-sm font-semibold text-gray-700 mb-2">Installment</label>
           <input :value="installmentLabel" readonly class="w-full px-4 py-3 border border-gray-200 rounded-lg bg-gray-50 font-semibold text-green-600" />
         </div>
