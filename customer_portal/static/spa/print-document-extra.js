@@ -324,6 +324,7 @@
 
   function printAuthorityCustomPage(origPrint) {
     closeIssuedBanner();
+    updatePadFields();
     var sheet = document.getElementById('honda-authority-print');
     if (!sheet) {
       applyPrintPaperSize('authority');
@@ -384,6 +385,7 @@
   }
 
   function printInvoiceA4Page(origPrint) {
+    updatePadFields();
     var sheet = document.getElementById('honda-invoice-print');
     if (!sheet) {
       applyPrintPaperSize('invoice');
@@ -604,14 +606,80 @@
   function bindEdit(el, field) {
     if (!el || el.__printBound) return;
     el.__printBound = true;
-    el.addEventListener('input', function () {
+    function onChange() {
       if (field === 'relation') {
         relation = el.value || 'S/O';
       } else {
         last[field] = el.value;
       }
       updatePadFields();
-    });
+    }
+    el.addEventListener('input', onChange);
+    el.addEventListener('change', onChange);
+  }
+
+  function rowControl(dl, label, selector) {
+    var row = fieldOf(dl, label);
+    if (!row) return null;
+    return row.querySelector(selector || 'input, textarea, select');
+  }
+
+  function rowText(dl, label) {
+    var row = fieldOf(dl, label);
+    if (!row) return '';
+    var inp = row.querySelector('input, textarea');
+    if (inp) return String(inp.value || '').trim();
+    var dd = row.querySelector('dd');
+    return dd ? String(dd.textContent || '').replace(/\s+/g, ' ').trim() : '';
+  }
+
+  function readFormIntoLast() {
+    var dl = resultDl();
+    if (!dl) return;
+    var nameEl = dl.querySelector('[data-print-name], input[aria-label="Name"], input[aria-label="Buyer name"]')
+      || rowControl(dl, 'Name') || rowControl(dl, 'Buyer');
+    var fatherEl = dl.querySelector('[data-print-father], input[aria-label="Father or husband name"]')
+      || rowControl(dl, 'Father / Husband', 'input:not([type="checkbox"])');
+    var relEl = dl.querySelector('[data-print-relation], select[aria-label="Relation"]')
+      || rowControl(dl, 'Father / Husband', 'select');
+    var addrEl = dl.querySelector('[data-print-address], [data-address-shortcode]')
+      || rowControl(dl, 'Address', 'textarea, input');
+    var dateEl = dl.querySelector('[data-print-date], input[aria-label="Date"]') || rowControl(dl, 'Date');
+    var yearEl = dl.querySelector('[data-print-year], input[aria-label="Year"]') || rowControl(dl, 'Year');
+    if (nameEl) last.buyer = nameEl.value;
+    if (fatherEl) last.father = fatherEl.value;
+    if (relEl && relEl.value) relation = relEl.value;
+    if (addrEl) last.address = addrEl.value;
+    if (dateEl && dateEl.value) last.date = dateEl.value;
+    if (yearEl) last.year = yearEl.value;
+    var chassis = rowText(dl, 'Chassis');
+    var engine = rowText(dl, 'Engine');
+    var color = rowText(dl, 'Color');
+    var model = rowText(dl, 'Model');
+    var fbr = rowText(dl, 'FBR Invoice Number');
+    var invNo = rowText(dl, 'Invoice Number');
+    if (chassis && chassis !== '—') last.chassis = chassis;
+    if (engine && engine !== '—') last.engine = engine;
+    if (color && color !== '—') last.color = color;
+    if (model && model !== '—') last.model = model;
+    if (fbr && fbr !== '—') last.fbr = fbr;
+    if (invNo && invNo !== '—') last.invoice_number = invNo;
+  }
+
+  function bindFormControls(dl) {
+    if (!dl) return;
+    var nameEl = dl.querySelector('[data-print-name], input[aria-label="Name"], input[aria-label="Buyer name"]')
+      || rowControl(dl, 'Name') || rowControl(dl, 'Buyer');
+    var fatherEl = dl.querySelector('[data-print-father], input[aria-label="Father or husband name"]')
+      || rowControl(dl, 'Father / Husband', 'input:not([type="checkbox"])');
+    var relEl = dl.querySelector('[data-print-relation], select[aria-label="Relation"]')
+      || rowControl(dl, 'Father / Husband', 'select');
+    var addrEl = dl.querySelector('[data-print-address], [data-address-shortcode]')
+      || rowControl(dl, 'Address', 'textarea, input');
+    bindEdit(nameEl, 'buyer');
+    bindEdit(fatherEl, 'father');
+    bindEdit(relEl, 'relation');
+    bindEdit(addrEl, 'address');
   }
 
   function setEditValue(el, value) {
@@ -685,9 +753,9 @@
   }
 
   function updatePadFields() {
+    readFormIntoLast();
     var sheet = document.getElementById('honda-invoice-print');
-    if (!sheet) return;
-    if (!sheet.querySelector('[data-hp-key="fbrLogo"]')) {
+    if (sheet && !sheet.querySelector('[data-hp-key="fbrLogo"]')) {
       var logo = document.createElement('span');
       logo.className = 'hp-value hp-fbr-logo';
       logo.setAttribute('data-hp-key', 'fbrLogo');
@@ -713,9 +781,11 @@
       incl: money(amts.incl),
       totIncl: money(amts.incl),
     };
-    Object.keys(invMap).forEach(function (key) {
-      setPadPlain(sheet.querySelector('[data-hp-key="' + key + '"]'), invMap[key]);
-    });
+    if (sheet) {
+      Object.keys(invMap).forEach(function (key) {
+        setPadPlain(sheet.querySelector('[data-hp-key="' + key + '"]'), invMap[key]);
+      });
+    }
     var al = document.getElementById('honda-authority-print');
     if (al) {
       ['sno', 'modelTop', 'dealerBot', 'modelBot', 'ccTop', 'ccBot'].forEach(function (key) {
@@ -788,6 +858,7 @@
         setEditValue(addrEl, last.address || '');
         if (relEl && document.activeElement !== relEl) relEl.value = relation;
       }
+      bindFormControls(dl);
       bindDateField(dl);
       bindYearField(dl);
       loadShortcodes();
@@ -1057,6 +1128,7 @@
       panels[j].classList.toggle('is-on', on);
       panels[j].style.display = on ? '' : 'none';
     }
+    updatePadFields();
     if (printTab === 'invoice') window.dispatchEvent(new CustomEvent('honda-sheet-ready'));
     if (printTab === 'authority') window.dispatchEvent(new CustomEvent('honda-authority-ready'));
   }

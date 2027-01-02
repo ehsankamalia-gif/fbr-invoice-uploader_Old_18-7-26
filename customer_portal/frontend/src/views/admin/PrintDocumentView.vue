@@ -488,22 +488,22 @@ onBeforeUnmount(() => {
         <span class="hp-value hp-qr" data-hp-key="qr">
           <img v-if="qrSrc" :src="qrSrc" alt="" />
         </span>
-        <span class="hp-value hp-fbr hp-wrap" data-hp-key="fbr" v-once>{{ fbrInvoiceNumber }}</span>
-        <span class="hp-value hp-date" data-hp-key="date" v-once>{{ printDate }}</span>
-        <span class="hp-value hp-no" data-hp-key="no" v-once>{{ result.invoice_number }}</span>
-        <span class="hp-value hp-name" data-hp-key="name" :dir="nameLineIsUrdu ? 'rtl' : 'ltr'" v-once>{{ buyerLine }}</span>
-        <span class="hp-value hp-addr hp-wrap" data-hp-key="addr" :dir="addressIsUrdu ? 'rtl' : 'ltr'" v-once>{{ buyerAddress }}</span>
-        <span class="hp-value hp-moto" data-hp-key="moto" v-once>{{ printMotorcycle }}</span>
-        <span class="hp-value hp-engine" data-hp-key="engine" v-once>{{ result.engine }}</span>
-        <span class="hp-value hp-chassis" data-hp-key="chassis" v-once>{{ result.chassis }}</span>
-        <span class="hp-value hp-model" data-hp-key="model" v-once>{{ printYear }}</span>
-        <span class="hp-value hp-color" data-hp-key="color" v-once>{{ result.color }}</span>
+        <span class="hp-value hp-fbr hp-wrap" data-hp-key="fbr">{{ fbrInvoiceNumber }}</span>
+        <span class="hp-value hp-date" data-hp-key="date">{{ printDate }}</span>
+        <span class="hp-value hp-no" data-hp-key="no">{{ result.invoice_number }}</span>
+        <span class="hp-value hp-name" data-hp-key="name" :dir="nameLineIsUrdu ? 'rtl' : 'ltr'">{{ buyerLine }}</span>
+        <span class="hp-value hp-addr hp-wrap" data-hp-key="addr" :dir="addressIsUrdu ? 'rtl' : 'ltr'">{{ buyerAddress }}</span>
+        <span class="hp-value hp-moto" data-hp-key="moto">{{ printMotorcycle }}</span>
+        <span class="hp-value hp-engine" data-hp-key="engine">{{ result.engine }}</span>
+        <span class="hp-value hp-chassis" data-hp-key="chassis">{{ result.chassis }}</span>
+        <span class="hp-value hp-model" data-hp-key="model">{{ printYear }}</span>
+        <span class="hp-value hp-color" data-hp-key="color">{{ result.color }}</span>
         <span class="hp-value hp-reg" data-hp-key="reg"></span>
-        <span class="hp-value hp-excl" data-hp-key="excl" v-once>{{ formatMoney(result.sale_value) }}</span>
-        <span class="hp-value hp-st" data-hp-key="st" v-once>{{ formatMoney(result.tax_charged) }}</span>
-        <span class="hp-value hp-nev" data-hp-key="nev" v-once>{{ formatMoney(printNev) }}</span>
-        <span class="hp-value hp-incl" data-hp-key="incl" v-once>{{ formatMoney(printIncl) }}</span>
-        <span class="hp-value hp-tot-incl" data-hp-key="totIncl" v-once>{{ formatMoney(printIncl) }}</span>
+        <span class="hp-value hp-excl" data-hp-key="excl">{{ formatMoney(result.sale_value) }}</span>
+        <span class="hp-value hp-st" data-hp-key="st">{{ formatMoney(result.tax_charged) }}</span>
+        <span class="hp-value hp-nev" data-hp-key="nev">{{ formatMoney(printNev) }}</span>
+        <span class="hp-value hp-incl" data-hp-key="incl">{{ formatMoney(printIncl) }}</span>
+        <span class="hp-value hp-tot-incl" data-hp-key="totIncl">{{ formatMoney(printIncl) }}</span>
       </div>
     </div>
 
@@ -512,14 +512,14 @@ onBeforeUnmount(() => {
         Authority letter pad. Layout is locked so fields cannot be dragged by accident. Unlock layout to reposition, then lock again. Click any pad value to set size, color, and font; those styles stay until you change them. Highlight part of the name or address to style only that text. Year is optional. Then print (210 mm × 11.7 in, 100%, no margins).
       </p>
       <div id="honda-authority-print">
-        <span class="hp-value" data-hp-key="dateTop" v-once>{{ printDate }}</span>
-        <span class="hp-value" :class="{ 'hp-off': !showAuthorityYear }" data-hp-key="yearTop" v-once>{{ printYear }}</span>
-        <span class="hp-value" data-hp-key="nameTop" :dir="nameLineIsUrdu ? 'rtl' : 'ltr'" v-once>{{ buyerLine }}</span>
-        <span class="hp-value hp-wrap" data-hp-key="addrTop" :dir="addressIsUrdu ? 'rtl' : 'ltr'" v-once>{{ buyerAddress }}</span>
-        <span class="hp-value" data-hp-key="dateBot" v-once>{{ printDate }}</span>
-        <span class="hp-value" :class="{ 'hp-off': !showAuthorityYear }" data-hp-key="yearBot" v-once>{{ printYear }}</span>
-        <span class="hp-value" data-hp-key="nameBot" :dir="nameLineIsUrdu ? 'rtl' : 'ltr'" v-once>{{ buyerLine }}</span>
-        <span class="hp-value hp-wrap" data-hp-key="addrBot" :dir="addressIsUrdu ? 'rtl' : 'ltr'" v-once>{{ buyerAddress }}</span>
+        <span class="hp-value" data-hp-key="dateTop">{{ printDate }}</span>
+        <span class="hp-value" :class="{ 'hp-off': !showAuthorityYear }" data-hp-key="yearTop">{{ printYear }}</span>
+        <span class="hp-value" data-hp-key="nameTop" :dir="nameLineIsUrdu ? 'rtl' : 'ltr'">{{ buyerLine }}</span>
+        <span class="hp-value hp-wrap" data-hp-key="addrTop" :dir="addressIsUrdu ? 'rtl' : 'ltr'">{{ buyerAddress }}</span>
+        <span class="hp-value" data-hp-key="dateBot">{{ printDate }}</span>
+        <span class="hp-value" :class="{ 'hp-off': !showAuthorityYear }" data-hp-key="yearBot">{{ printYear }}</span>
+        <span class="hp-value" data-hp-key="nameBot" :dir="nameLineIsUrdu ? 'rtl' : 'ltr'">{{ buyerLine }}</span>
+        <span class="hp-value hp-wrap" data-hp-key="addrBot" :dir="addressIsUrdu ? 'rtl' : 'ltr'">{{ buyerAddress }}</span>
       </div>
     </div>
     </div>
